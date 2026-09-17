@@ -1,0 +1,508 @@
+import json
+import sys
+from pathlib import Path
+from collections import Counter, defaultdict
+
+
+def load_events(path):
+    with open(path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+
+    if not isinstance(data, list):
+        raise ValueError("events.json must contain a list of events.")
+
+    return data
+
+
+def clean_text(text):
+    if not text:
+        return ""
+
+    return " ".join(str(text).split()).strip()
+
+
+def aggregate_video(events):
+    if not events:
+        raise ValueError("No events found.")
+
+    video_id = events[0].get("video_id", "unknown")
+
+    # ---------------------------------------------------------
+    # Duration
+    # ---------------------------------------------------------
+    duration = max(
+        float(event.get("end_time", 0.0))
+        for event in events
+    )
+
+    # ---------------------------------------------------------
+    # People / faces
+    # ---------------------------------------------------------
+    people = Counter()
+    face_confidences = []
+
+    for event in events:
+        faces = event.get("vision", {}).get("faces", [])
+
+        for face in faces:
+            person_id = face.get("person_id")
+
+            if person_id:
+                people[person_id] += 1
+
+            confidence = face.get("confidence")
+
+            if isinstance(confidence, (int, float)):
+                face_confidences.append(float(confidence))
+
+    # ---------------------------------------------------------
+    # Transcript
+    # ---------------------------------------------------------
+    transcript_parts = []
+
+    for event in sorted(
+        events,
+        key=lambda e: float(e.get("start_time", 0.0))
+    ):
+        speech = event.get("speech")
+
+        if speech:
+            text = clean_text(speech.get("text", ""))
+
+            if text:
+                transcript_parts.append(text)
+
+    full_transcript = " ".join(transcript_parts)
+
+    # ---------------------------------------------------------
+    # Sentiment
+    # ---------------------------------------------------------
+    sentiment_counts = Counter()
+    sentiment_confidences = defaultdict(list)
+
+    for event in events:
+        sentiment = event.get("sentiment")
+
+        if not sentiment:
+            continue
+
+        label = sentiment.get("label")
+
+        if label:
+            sentiment_counts[label] += 1
+
+        confidence = sentiment.get("confidence")
+
+        if label and isinstance(confidence, (int, float)):
+            sentiment_confidences[label].append(float(confidence))
+
+    total_sentiment_events = sum(sentiment_counts.values())
+
+    sentiment_percentages = {}
+
+    for label, count in sentiment_counts.items():
+        sentiment_percentages[label] = round(
+            count / total_sentiment_events * 100,
+            2
+        ) if total_sentiment_events else 0.0
+
+    # Overall sentiment is the most frequent sentiment.
+    overall_sentiment = (
+        sentiment_counts.most_common(1)[0][0]
+        if sentiment_counts
+        else "unknown"
+    )
+
+    # ---------------------------------------------------------
+    # Topics
+    # ---------------------------------------------------------
+    topic_counts = Counter()
+    topic_confidences = defaultdict(list)
+    topic_timeline = []
+
+    for event in sorted(
+        events,
+        key=lambda e: float(e.get("start_time", 0.0))
+    ):
+        event_topics = event.get("topics", [])
+
+        event_topic_names = []
+
+        for topic in event_topics:
+            name = topic.get("topic")
+
+            if not name:
+                continue
+
+            topic_counts[name] += 1
+            event_topic_names.append(name)
+
+            confidence = topic.get("confidence")
+
+            if isinstance(confidence, (int, float)):
+                topic_confidences[name].append(float(confidence))
+
+        if event_topic_names:
+            topic_timeline.append({
+                "start_time": event.get("start_time", 0.0),
+                "end_time": event.get("end_time", 0.0),
+                "topics": event_topic_names,
+            })
+
+    topic_summary = []
+
+    for topic, count in topic_counts.most_common():
+        confidences = topic_confidences.get(topic, [])
+
+        average_confidence = (
+            sum(confidences) / len(confidences)
+            if confidences
+            else 0.0
+        )
+
+        topic_summary.append({
+            "topic": topic,
+            "event_count": count,
+            "percentage_of_topic_events": round(
+                count / sum(topic_counts.values()) * 100,
+                2
+            ) if topic_counts else 0.0,
+            "average_confidence": round(
+                average_confidence,
+                3
+            ),
+        })
+
+    # ---------------------------------------------------------
+    # Fusion
+    # ---------------------------------------------------------
+    fusion_confidences = []
+    dominant_modalities = Counter()
+
+    for event in events:
+        fusion = event.get("fusion")
+
+        if not fusion:
+            continue
+
+        confidence = fusion.get("fusion_confidence")
+
+        if isinstance(confidence, (int, float)):
+            fusion_confidences.append(float(confidence))
+
+        dominant = fusion.get("dominant_modality")
+
+        if dominant:
+            dominant_modalities[dominant] += 1
+
+    average_fusion_confidence = (
+        sum(fusion_confidences) / len(fusion_confidences)
+        if fusion_confidences
+        else 0.0
+    )
+
+    dominant_modality = (
+        dominant_modalities.most_common(1)[0][0]
+        if dominant_modalities
+        else "unknown"
+    )
+
+    # ---------------------------------------------------------
+    # Modality coverage
+    # ---------------------------------------------------------
+    total_events = len(events)
+
+    modality_counts = {
+        "vision": 0,
+        "speech": 0,
+        "sentiment": 0,
+        "topics": 0,
+        "summary": 0,
+        "fusion": 0,
+    }
+
+    for event in events:
+        modalities = event.get("modalities", {})
+
+        for modality in modality_counts:
+            if modalities.get(modality):
+                modality_counts[modality] += 1
+
+    modality_coverage = {
+        modality: {
+            "events": count,
+            "percentage": round(
+                count / total_events * 100,
+                2
+            ) if total_events else 0.0,
+        }
+        for modality, count in modality_counts.items()
+    }
+
+    # ---------------------------------------------------------
+    # Event-level summaries
+    # ---------------------------------------------------------
+    event_summaries = []
+
+    for event in sorted(
+        events,
+        key=lambda e: float(e.get("start_time", 0.0))
+    ):
+        summary = event.get("summary") or {}
+        text = clean_text(summary.get("text", ""))
+
+        if text:
+            event_summaries.append({
+                "start_time": event.get("start_time", 0.0),
+                "end_time": event.get("end_time", 0.0),
+                "text": text,
+            })
+
+    # ---------------------------------------------------------
+    # Final video-level summary
+    #
+    # This is intentionally factual/structured rather than
+    # using an LLM to invent a narrative.
+    # ---------------------------------------------------------
+    topic_names = [item["topic"] for item in topic_summary]
+
+    if topic_names:
+        topic_text = ", ".join(topic_names)
+        final_summary = (
+            f"The video is approximately {duration:.1f} seconds long "
+            f"and contains {total_events} multimodal events. "
+            f"The detected topics include {topic_text}. "
+            f"The overall detected sentiment is {overall_sentiment}. "
+            f"{len(people)} unique person identity label(s) were detected. "
+            f"The dominant modality is {dominant_modality}, "
+            f"with an average fusion confidence of "
+            f"{average_fusion_confidence:.3f}."
+        )
+    else:
+        final_summary = (
+            f"The video is approximately {duration:.1f} seconds long "
+            f"and contains {total_events} multimodal events. "
+            f"No specific topics were detected. "
+            f"The overall detected sentiment is {overall_sentiment}. "
+            f"{len(people)} unique person identity label(s) were detected. "
+            f"The dominant modality is {dominant_modality}, "
+            f"with an average fusion confidence of "
+            f"{average_fusion_confidence:.3f}."
+        )
+
+    # ---------------------------------------------------------
+    # Final output
+    # ---------------------------------------------------------
+    return {
+        "video_id": video_id,
+
+        "video": {
+            "duration_seconds": round(duration, 3),
+            "events": total_events,
+        },
+
+        "people": {
+            "unique_identities": sorted(people.keys()),
+            "identity_event_counts": dict(people),
+            "average_face_confidence": round(
+                sum(face_confidences) / len(face_confidences),
+                3
+            ) if face_confidences else 0.0,
+        },
+
+        "transcript": {
+            "text": full_transcript,
+            "word_count": len(full_transcript.split()),
+        },
+
+        "sentiment": {
+            "overall": overall_sentiment,
+            "distribution": dict(sentiment_counts),
+            "percentages": sentiment_percentages,
+            "average_confidence": {
+                label: round(
+                    sum(values) / len(values),
+                    3
+                )
+                for label, values in sentiment_confidences.items()
+                if values
+            },
+        },
+
+        "topics": {
+            "detected_topics": topic_summary,
+            "timeline": topic_timeline,
+        },
+
+        "event_summaries": event_summaries,
+
+        "fusion": {
+            "average_confidence": round(
+                average_fusion_confidence,
+                3
+            ),
+            "dominant_modality": dominant_modality,
+            "dominant_modality_distribution": dict(
+                dominant_modalities
+            ),
+        },
+
+        "modality_coverage": modality_coverage,
+
+        "video_summary": final_summary,
+    }
+
+
+def print_report(result):
+    print()
+    print("=" * 70)
+    print("VIDEO-LEVEL MULTIMODAL INTELLIGENCE")
+    print("=" * 70)
+
+    print(f"Video ID: {result['video_id']}")
+    print(
+        f"Duration: "
+        f"{result['video']['duration_seconds']:.3f}s"
+    )
+    print(
+        f"Events: "
+        f"{result['video']['events']}"
+    )
+
+    print()
+    print("-" * 70)
+    print("PEOPLE")
+    print("-" * 70)
+
+    people = result["people"]["unique_identities"]
+
+    print(
+        f"Unique identities: {len(people)}"
+    )
+
+    if people:
+        for person in people:
+            print(
+                f"  {person}: "
+                f"{result['people']['identity_event_counts'][person]} events"
+            )
+
+    print(
+        f"Average face confidence: "
+        f"{result['people']['average_face_confidence']:.3f}"
+    )
+
+    print()
+    print("-" * 70)
+    print("TRANSCRIPT")
+    print("-" * 70)
+
+    print(
+        f"Words: "
+        f"{result['transcript']['word_count']}"
+    )
+
+    transcript = result["transcript"]["text"]
+
+    if len(transcript) > 500:
+        transcript = transcript[:500] + "..."
+
+    print(transcript)
+
+    print()
+    print("-" * 70)
+    print("SENTIMENT")
+    print("-" * 70)
+
+    print(
+        f"Overall sentiment: "
+        f"{result['sentiment']['overall']}"
+    )
+
+    for label, count in result["sentiment"]["distribution"].items():
+        percentage = result["sentiment"]["percentages"][label]
+        print(
+            f"  {label:<12} {count} "
+            f"({percentage:.2f}%)"
+        )
+
+    print()
+    print("-" * 70)
+    print("TOPICS")
+    print("-" * 70)
+
+    if result["topics"]["detected_topics"]:
+        for topic in result["topics"]["detected_topics"]:
+            print(
+                f"  {topic['topic']:<25} "
+                f"{topic['event_count']} events | "
+                f"confidence={topic['average_confidence']:.3f}"
+            )
+    else:
+        print("No topics detected.")
+
+    print()
+    print("-" * 70)
+    print("FUSION")
+    print("-" * 70)
+
+    print(
+        f"Average confidence: "
+        f"{result['fusion']['average_confidence']:.3f}"
+    )
+
+    print(
+        f"Dominant modality: "
+        f"{result['fusion']['dominant_modality']}"
+    )
+
+    print()
+    print("-" * 70)
+    print("VIDEO SUMMARY")
+    print("-" * 70)
+
+    print(result["video_summary"])
+
+    print()
+    print("=" * 70)
+
+
+def main():
+    if len(sys.argv) < 2:
+        print(
+            "Usage: python video_aggregator.py "
+            "data/processed/VIDEO_ID/events.json"
+        )
+        sys.exit(1)
+
+    events_path = Path(sys.argv[1])
+
+    if not events_path.exists():
+        print(f"[ERROR] File not found: {events_path}")
+        sys.exit(1)
+
+    try:
+        events = load_events(events_path)
+        result = aggregate_video(events)
+    except Exception as exc:
+        print(f"[ERROR] {exc}")
+        sys.exit(1)
+
+    output_path = events_path.parent / "video_summary.json"
+
+    with output_path.open("w", encoding="utf-8") as f:
+        json.dump(
+            result,
+            f,
+            indent=2,
+            ensure_ascii=False,
+        )
+
+    print_report(result)
+
+    print()
+    print(f"Output: {output_path}")
+
+
+if __name__ == "__main__":
+    main()

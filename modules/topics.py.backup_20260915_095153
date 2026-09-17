@@ -1,0 +1,610 @@
+import re
+
+from schemas import TopicResult
+
+
+# ============================================================
+# MULTILINGUAL TOPIC DETECTION
+# ============================================================
+#
+# Lightweight deterministic topic detector.
+#
+# Design:
+#   1. Exact phrases = strong evidence
+#   2. Specific related terms = supporting evidence
+#   3. Generic words = ignored
+#   4. Topics require a minimum evidence score
+#   5. Maximum of 3 topics returned
+#
+# Supports:
+#   - English
+#   - Urdu
+#   - Urdu + English code-switching
+# ============================================================
+
+
+TOPIC_RULES = {
+
+    "Artificial Intelligence": {
+        "strong": [
+            "artificial intelligence",
+            "ai",
+            "intelligent system",
+            "intelligent systems",
+            "مصنوعی ذہانت",
+            "آرٹیفیشل انٹیلیجنس",
+            "اے آئی",
+            "ای آئی",
+        ],
+        "support": [
+            "artificial",
+            "intelligent",
+            "intelligence",
+            "ذہین نظام",
+            "ذہین سسٹم",
+        ],
+    },
+
+    "Machine Learning": {
+        "strong": [
+            "machine learning",
+            "machine-learning",
+            "مشین لرننگ",
+            "classification",
+            "regression",
+            "predictive model",
+            "predictive modeling",
+            "model training",
+            "training a model",
+            "trained model",
+            "learn from data",
+            "learning from data",
+            "درجہ بندی",
+            "پیشن گوئی",
+            "پیش گوئی",
+            "ٹریننگ ماڈل",
+            "ڈیٹا سے سیکھنا",
+        ],
+        "support": [
+            "prediction",
+            "predictions",
+            "predict",
+            "predictive",
+            "training",
+            "trained",
+            "model",
+            "classification model",
+            "regression model",
+            "مشین",
+            "تربیت",
+            "ٹریننگ",
+            "ٹرینڈ",
+        ],
+    },
+
+    "Deep Learning": {
+        "strong": [
+            "deep learning",
+            "deep-learning",
+            "neural network",
+            "neural networks",
+            "convolutional neural network",
+            "convolutional neural networks",
+            "cnn",
+            "rnn",
+            "transformer model",
+            "transformer models",
+            "ڈیپ لرننگ",
+            "نیورل نیٹ ورک",
+            "نیورل نیٹ ورکس",
+            "ٹرانسفارمر",
+            "ٹرانسفارمرز",
+        ],
+        "support": [
+            "transformer",
+            "transformers",
+            "neural",
+            "convolutional",
+            "cnn model",
+        ],
+    },
+
+    "Multimodal AI": {
+        "strong": [
+            "multimodal",
+            "multimodal ai",
+            "multimodal artificial intelligence",
+            "multi model",
+            "multi-model",
+            "multi modal",
+            "multi-modal",
+            "multimodel",
+            "multi modeling",
+            "multi-modeling",
+            "ملٹی موڈل",
+            "ملٹی ماڈل",
+            "ملٹی موڈل اے آئی",
+            "ملٹی ماڈل اے آئی",
+            "ملٹی موڈلنگ",
+        ],
+        "support": [
+            "multiple modalities",
+            "multiple modal",
+            "text and image",
+            "text and audio",
+            "audio and video",
+            "vision and language",
+            "vision-language",
+        ],
+    },
+
+    "Computer Vision": {
+        "strong": [
+            "computer vision",
+            "object detection",
+            "face recognition",
+            "facial recognition",
+            "image classification",
+            "image processing",
+            "visual recognition",
+            "visual analysis",
+            "کمپیوٹر وژن",
+            "آبجیکٹ ڈیٹیکشن",
+            "فیس ریکگنیشن",
+            "چہرے کی شناخت",
+            "تصویر کی شناخت",
+            "تصویر کی پروسیسنگ",
+            "بصری تجزیہ",
+        ],
+        "support": [
+            "object detector",
+            "face detection",
+            "face identification",
+            "image detection",
+            "image analysis",
+            "video frames",
+            "visual",
+            "faces",
+            "facial",
+        ],
+    },
+
+    "Natural Language Processing": {
+        "strong": [
+            "natural language processing",
+            "natural language",
+            "nlp",
+            "speech recognition",
+            "speech-to-text",
+            "speech to text",
+            "transcription",
+            "transcribe",
+            "whisper",
+            "sentiment analysis",
+            "language model",
+            "language models",
+            "قدرتی زبان کی پروسیسنگ",
+            "قدرتی زبان",
+            "زبان کی پروسیسنگ",
+            "تقریر",
+            "ٹرانسکرپشن",
+            "ٹرانسکرائب",
+            "جذباتی تجزیہ",
+            "زبان کا ماڈل",
+            "زبان کے ماڈلز",
+        ],
+        "support": [
+            "text processing",
+            "text analysis",
+            "spoken language",
+            "speech analysis",
+            "transcript",
+            "transcripts",
+            "language understanding",
+            "زبان",
+            "آواز",
+        ],
+    },
+
+    "Data Science": {
+        "strong": [
+            "data science",
+            "data scientist",
+            "data analysis",
+            "data analyst",
+            "data analytics",
+            "data visualization",
+            "exploratory data analysis",
+            "exploratory data analysis",
+            "dataset analysis",
+            "ڈیٹا سائنس",
+            "ڈیٹا سائنسدان",
+            "ڈیٹا اینالیسس",
+            "ڈیٹا اینالسٹ",
+            "ڈیٹا اینالیٹکس",
+            "ڈیٹا ویژولائزیشن",
+            "ڈیٹا کا تجزیہ",
+        ],
+        "support": [
+            "dataset",
+            "datasets",
+            "data analysis",
+            "analytics",
+            "visualization",
+            "statistics",
+            "statistical analysis",
+            "اعداد و شمار",
+            "ڈیٹا سیٹ",
+        ],
+    },
+
+    "Python Programming": {
+        "strong": [
+            "python programming",
+            "python language",
+            "python code",
+            "python script",
+            "python development",
+            "پائتھن پروگرامنگ",
+            "پائتھن کوڈ",
+        ],
+        "support": [
+            "python",
+            "pandas",
+            "numpy",
+            "matplotlib",
+            "jupyter",
+            "programming",
+            "coding",
+            "code",
+            "پائتھن",
+            "پروگرامنگ",
+            "کوڈنگ",
+        ],
+    },
+
+    "Video Analysis": {
+        "strong": [
+            "video analysis",
+            "video processing",
+            "frame analysis",
+            "frame processing",
+            "video intelligence",
+            "video analytics",
+            "ویڈیو اینالیسس",
+            "ویڈیو پروسیسنگ",
+            "فریم اینالیسس",
+            "فریم پروسیسنگ",
+            "ویڈیو انٹیلیجنس",
+            "ویڈیو کا تجزیہ",
+        ],
+        "support": [
+            "video",
+            "videos",
+            "frame",
+            "frames",
+            "video data",
+            "video analysis system",
+        ],
+    },
+
+    "Healthcare": {
+        "strong": [
+            "healthcare",
+            "health care",
+            "hospital",
+            "hospitals",
+            "medical care",
+            "medical treatment",
+            "medicine",
+            "doctor",
+            "doctors",
+            "patient",
+            "patients",
+            "nicu",
+            "neonatal intensive care unit",
+            "neonatal",
+            "oxygen facilities",
+            "emergency department",
+            "ایمرجنسی",
+            "ہسپتال",
+            "اسپتال",
+            "طبی",
+            "طب",
+            "ڈاکٹر",
+            "مریض",
+            "نوزائیدہ",
+            "آکسیجن",
+        ],
+        "support": [
+            "ward",
+            "child ward",
+            "patient room",
+            "treatment",
+            "clinical",
+            "health",
+            "healthcare facility",
+            "medical facility",
+            "بچہ",
+            "بچے",
+            "صحت",
+            "صحت کی دیکھ بھال",
+        ],
+    },
+}
+
+
+# ============================================================
+# NORMALIZATION
+# ============================================================
+
+def normalize_text(text):
+    """
+    Normalize English and Urdu transcript text.
+
+    Keeps Unicode characters intact so Urdu keywords
+    can be matched correctly.
+    """
+
+    if not text:
+        return ""
+
+    text = str(text).lower().strip()
+
+    # Normalize whitespace.
+    text = re.sub(r"\s+", " ", text)
+
+    # Normalize common dash variations.
+    text = re.sub(r"\s*[-–—]\s*", "-", text)
+
+    # Normalize common multimodal variations.
+    replacements = {
+        "multi-modeling": "multimodal",
+        "multi-model": "multimodal",
+        "multi model": "multimodal",
+        "multi-modal": "multimodal",
+        "multi modal": "multimodal",
+        "multimodel": "multimodal",
+    }
+
+    for old, new in replacements.items():
+        text = text.replace(old, new)
+
+    return text
+
+
+# ============================================================
+# KEYWORD MATCHING
+# ============================================================
+
+def _keyword_matches(keyword, text):
+    """
+    Match English or Urdu keywords.
+
+    English:
+        Uses word boundaries.
+
+    Urdu:
+        Uses Unicode-safe substring matching.
+    """
+
+    keyword = normalize_text(keyword)
+
+    if not keyword:
+        return False
+
+    # Urdu / Unicode.
+    if any(ord(char) > 127 for char in keyword):
+        return keyword in text
+
+    # English phrase or word.
+    pattern = (
+        r"(?<!\w)"
+        + re.escape(keyword)
+        + r"(?!\w)"
+    )
+
+    return bool(re.search(pattern, text))
+
+
+# ============================================================
+# IDENTIFY TOPICS
+# ============================================================
+
+def identify_topics(text):
+    """
+    Identify up to three meaningful topics.
+
+    Strong phrase:
+        1.00 evidence
+
+    Supporting term:
+        0.25 evidence
+
+    A topic normally needs either:
+        - one strong phrase
+        - OR multiple supporting terms
+
+    Generic words are deliberately excluded.
+    """
+
+    if not text or not str(text).strip():
+        return []
+
+    normalized = normalize_text(text)
+
+    results = []
+
+    for topic, rules in TOPIC_RULES.items():
+
+        strong_matches = []
+        support_matches = []
+
+        # ----------------------------------------------------
+        # Strong evidence
+        # ----------------------------------------------------
+
+        for keyword in rules["strong"]:
+
+            if _keyword_matches(keyword, normalized):
+                strong_matches.append(keyword)
+
+        # ----------------------------------------------------
+        # Supporting evidence
+        # ----------------------------------------------------
+
+        for keyword in rules["support"]:
+
+            if _keyword_matches(keyword, normalized):
+                support_matches.append(keyword)
+
+        # ----------------------------------------------------
+        # Evidence score
+        # ----------------------------------------------------
+
+        score = 0.0
+
+        if strong_matches:
+            # First strong phrase is highly significant.
+            score += 0.75
+
+            # Additional strong evidence adds modest support.
+            score += min(
+                0.20,
+                (len(strong_matches) - 1) * 0.08
+            )
+
+        # Supporting evidence.
+        if support_matches:
+            score += min(
+                0.20,
+                len(support_matches) * 0.07
+            )
+
+        # ----------------------------------------------------
+        # Minimum evidence requirement
+        # ----------------------------------------------------
+
+        if not strong_matches and len(support_matches) < 2:
+            continue
+
+        # ----------------------------------------------------
+        # Confidence cap
+        # ----------------------------------------------------
+
+        score = min(0.99, score)
+
+        results.append(
+            (
+                score,
+                len(strong_matches),
+                len(support_matches),
+                topic,
+                strong_matches,
+                support_matches,
+            )
+        )
+
+    # --------------------------------------------------------
+    # Rank
+    # --------------------------------------------------------
+
+    results.sort(
+        key=lambda item: (
+            item[0],
+            item[1],
+            item[2],
+        ),
+        reverse=True,
+    )
+
+    # --------------------------------------------------------
+    # Return top 3
+    # --------------------------------------------------------
+
+    return [
+        TopicResult(
+            topic=topic,
+            confidence=round(score, 3),
+        )
+        for score, _, _, topic, _, _ in results[:3]
+    ]
+
+
+# ============================================================
+# SIMPLE CLI TEST
+# ============================================================
+
+if __name__ == "__main__":
+
+    print("=" * 70)
+    print("MULTILINGUAL TOPIC DETECTION TEST")
+    print("=" * 70)
+
+    TEST_SENTENCES = [
+
+        # AI
+        "Artificial intelligence is changing the way we build intelligent systems.",
+
+        # Machine Learning
+        "This machine learning model is trained for prediction and classification.",
+
+        # Deep Learning
+        "We are using deep learning and neural networks for image recognition.",
+
+        # Multimodal
+        "This is a multimodal AI system combining audio, video and text.",
+
+        # Computer Vision
+        "The computer vision system performs face recognition and object detection.",
+
+        # NLP
+        "We use Whisper for speech recognition and transcription.",
+
+        # Data Science
+        "Data science involves data analysis and data visualization.",
+
+        # Python
+        "I am using Python programming with pandas and NumPy.",
+
+        # Video
+        "The system performs video analysis and frame processing.",
+
+        # Healthcare
+        "یہ NICU یعنی Neonatal Intensive Care Unit ہے۔",
+
+        # Healthcare factual
+        "The hospital has three floors and the child ward is on the third floor.",
+
+        # Urdu negative should NOT become a topic merely because of emotion
+        "یہ واقعہ بہت افسوسناک تھا اور بہت نقصان ہوا۔",
+
+        # Mixed
+        "یہ multimodal AI project Python میں بنایا گیا ہے۔",
+
+        # Generic data should NOT automatically become Data Science
+        "The data was stored in the system.",
+
+        # Generic machine should NOT become Machine Learning
+        "The machine was installed yesterday.",
+
+        # Generic fire should NOT become Healthcare
+        "There was a fire in the building.",
+    ]
+
+    for i, sentence in enumerate(TEST_SENTENCES, 1):
+
+        topics = identify_topics(sentence)
+
+        print(f"\n{i}. {sentence}")
+
+        if topics:
+            for topic in topics:
+                print(
+                    f"   → {topic.topic} "
+                    f"({topic.confidence:.3f})"
+                )
+        else:
+            print("   → No strong topic detected")
+
+    print("\n" + "=" * 70)

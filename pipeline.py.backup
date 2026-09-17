@@ -1,0 +1,381 @@
+import time
+
+from modules.face import detect_faces
+from modules.sentiment import analyze_sentiment
+from modules.topics import identify_topics
+from modules.summary import summarize_text
+
+from synchronizer import synchronize_event
+
+
+# ============================================================
+# PROCESS VIDEO CHUNK
+# ============================================================
+
+def process_video_chunk(
+    event_id,
+    video_id,
+    frame,
+    speech,
+    start_time,
+    end_time,
+    frame_key=None,
+):
+    """
+    Process one temporal multimodal event.
+
+    Flow:
+
+        Frame
+          ↓
+        Face Detection
+          ↓
+        Speech
+          ↓
+        Sentiment
+          ↓
+        Topics
+          ↓
+        Summary
+          ↓
+        Multimodal Fusion
+    """
+
+    print(
+        f"[PROCESS] "
+        f"{start_time:.1f}s - {end_time:.1f}s",
+        flush=True,
+    )
+
+    # ========================================================
+    # FACE DETECTION
+    # ========================================================
+
+    faces = []
+
+    if frame is not None:
+
+        print(
+            "[FACE] Starting...",
+            flush=True,
+        )
+
+        start = time.time()
+
+        try:
+
+            result = detect_faces(
+                frame
+            )
+
+            if result is not None:
+                faces = result
+
+            if not isinstance(faces, list):
+                faces = list(faces)
+
+        except Exception as exc:
+
+            print(
+                f"[FACE] ERROR: {exc}",
+                flush=True,
+            )
+
+            faces = []
+
+        elapsed = (
+            time.time() - start
+        )
+
+        print(
+            f"[FACE] Detected "
+            f"{len(faces)} face(s) "
+            f"in {elapsed:.2f}s",
+            flush=True,
+        )
+
+    else:
+
+        print(
+            "[FACE] No frame available.",
+            flush=True,
+        )
+
+    # ========================================================
+    # SPEECH
+    # ========================================================
+
+    text = ""
+
+    if speech is not None:
+
+        text = str(
+            speech.text or ""
+        ).strip()
+
+        if text:
+
+            print(
+                f"[SPEECH] {text}",
+                flush=True,
+            )
+
+        else:
+
+            print(
+                "[SPEECH] Empty speech.",
+                flush=True,
+            )
+
+    else:
+
+        print(
+            "[SPEECH] No speech.",
+            flush=True,
+        )
+
+    # ========================================================
+    # SENTIMENT
+    # ========================================================
+
+    sentiment = None
+
+    if text:
+
+        print(
+            "[SENTIMENT] Starting...",
+            flush=True,
+        )
+
+        start = time.time()
+
+        try:
+
+            sentiment = analyze_sentiment(
+                text
+            )
+
+        except Exception as exc:
+
+            print(
+                f"[SENTIMENT] ERROR: {exc}",
+                flush=True,
+            )
+
+            sentiment = None
+
+        elapsed = (
+            time.time() - start
+        )
+
+        if sentiment is not None:
+
+            print(
+                f"[SENTIMENT] "
+                f"{sentiment.label} "
+                f"confidence="
+                f"{float(sentiment.confidence):.3f} "
+                f"time="
+                f"{elapsed:.2f}s",
+                flush=True,
+            )
+
+    else:
+
+        print(
+            "[SENTIMENT] Skipped: no speech.",
+            flush=True,
+        )
+
+    # ========================================================
+    # TOPICS
+    # ========================================================
+
+    topics = []
+
+    if text:
+
+        print(
+            "[TOPICS] Starting...",
+            flush=True,
+        )
+
+        start = time.time()
+
+        try:
+
+            result = identify_topics(
+                text
+            )
+
+            if result is not None:
+                topics = result
+
+            if not isinstance(topics, list):
+                topics = list(topics)
+
+        except Exception as exc:
+
+            print(
+                f"[TOPICS] ERROR: {exc}",
+                flush=True,
+            )
+
+            topics = []
+
+        elapsed = (
+            time.time() - start
+        )
+
+        print(
+            f"[TOPICS] {topics} "
+            f"time={elapsed:.2f}s",
+            flush=True,
+        )
+
+    else:
+
+        print(
+            "[TOPICS] Skipped: no speech.",
+            flush=True,
+        )
+
+    # ========================================================
+    # SUMMARY
+    # ========================================================
+
+    summary = None
+
+    if text:
+
+        print(
+            "[SUMMARY] Starting...",
+            flush=True,
+        )
+
+        start = time.time()
+
+        try:
+
+            summary = summarize_text(
+                text
+            )
+
+        except Exception as exc:
+
+            print(
+                f"[SUMMARY] ERROR: {exc}",
+                flush=True,
+            )
+
+            summary = None
+
+        elapsed = (
+            time.time() - start
+        )
+
+        print(
+            f"[SUMMARY] {summary} "
+            f"time={elapsed:.2f}s",
+            flush=True,
+        )
+
+    else:
+
+        print(
+            "[SUMMARY] Skipped: no speech.",
+            flush=True,
+        )
+
+    # ========================================================
+    # MULTIMODAL FUSION
+    # ========================================================
+
+    print(
+        "[FUSION] Combining modalities...",
+        flush=True,
+    )
+
+    start = time.time()
+
+    try:
+
+        event = synchronize_event(
+
+            event_id=event_id,
+
+            video_id=video_id,
+
+            start_time=start_time,
+
+            end_time=end_time,
+
+            faces=faces,
+
+            speech=speech,
+
+            sentiment=sentiment,
+
+            topics=topics,
+
+            summary=summary,
+        )
+
+    except Exception as exc:
+
+        print(
+            f"[FUSION] ERROR: {exc}",
+            flush=True,
+        )
+
+        raise
+
+    elapsed = (
+        time.time() - start
+    )
+
+    # ========================================================
+    # FUSION OUTPUT
+    # ========================================================
+
+    if event.fusion is not None:
+
+        print(
+            f"[FUSION] "
+            f"confidence="
+            f"{event.fusion.fusion_confidence:.3f} "
+            f"dominant="
+            f"{event.fusion.dominant_modality} "
+            f"time="
+            f"{elapsed:.2f}s",
+            flush=True,
+        )
+
+        print(
+            f"[FUSION] "
+            f"{event.fusion.interpretation}",
+            flush=True,
+        )
+
+    # ========================================================
+    # MODALITY STATUS
+    # ========================================================
+
+    print(
+        "[FUSION] Modalities: "
+        f"vision={event.modalities.vision}, "
+        f"speech={event.modalities.speech}, "
+        f"sentiment={event.modalities.sentiment}, "
+        f"topics={event.modalities.topics}, "
+        f"summary={event.modalities.summary}",
+        flush=True,
+    )
+
+    print(
+        f"[DONE] Event "
+        f"{start_time:.1f}s - "
+        f"{end_time:.1f}s",
+        flush=True,
+    )
+
+    return event

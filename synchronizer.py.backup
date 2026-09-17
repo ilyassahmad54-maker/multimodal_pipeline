@@ -1,0 +1,663 @@
+from schemas import (
+    MultimodalEvent,
+    ModalityStatus,
+    FusionResult,
+)
+
+
+# ============================================================
+# SAFE CONFIDENCE
+# ============================================================
+
+def safe_confidence(value):
+    """
+    Convert a value into a safe [0, 1] float.
+    """
+
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+
+    return max(
+        0.0,
+        min(1.0, value),
+    )
+
+
+# ============================================================
+# TEXT HELPERS
+# ============================================================
+
+def _clean_text(value):
+    """
+    Safely convert a value to normalized text.
+    """
+
+    if value is None:
+        return ""
+
+    return str(value).strip()
+
+
+# ============================================================
+# VISION EVIDENCE
+# ============================================================
+
+def _vision_evidence(faces):
+    """
+    Calculate visual evidence from detected faces.
+
+    Face detection alone is weak semantic evidence. A face
+    being present tells us that a person is visible, but does
+    not necessarily mean vision is the most informative
+    modality.
+
+    Therefore visual evidence is intentionally capped.
+    """
+
+    if not faces:
+        return 0.0
+
+    scores = [
+        safe_confidence(
+            getattr(
+                face,
+                "confidence",
+                0.0,
+            )
+        )
+        for face in faces
+    ]
+
+    strongest_face = max(
+        scores,
+        default=0.0,
+    )
+
+    # Presence of a face is useful, but should not automatically
+    # dominate meaningful speech, topics, or strong sentiment.
+    return min(
+        0.40,
+        strongest_face * 0.40,
+    )
+
+
+# ============================================================
+# SPEECH EVIDENCE
+# ============================================================
+
+def _speech_evidence(speech):
+    """
+    Estimate speech evidence from the amount of usable
+    transcript information.
+
+    This measures evidence availability, not ASR confidence.
+    Longer meaningful speech provides stronger evidence.
+    """
+
+    if speech is None:
+        return 0.0
+
+    text = _clean_text(
+        getattr(
+            speech,
+            "text",
+            "",
+        )
+    )
+
+    if not text:
+        return 0.0
+
+    words = text.split()
+
+    if not words:
+        return 0.0
+
+    # Speech starts with moderate evidence and increases with
+    # transcript length, saturating at 1.0.
+    return min(
+        1.0,
+        0.50 + (len(words) / 30.0) * 0.50,
+    )
+
+
+# ============================================================
+# SENTIMENT EVIDENCE
+# ============================================================
+
+def _sentiment_evidence(sentiment):
+    """
+    Calculate sentiment evidence.
+
+    Strong positive/negative sentiment is meaningful evidence.
+    Neutral sentiment receives a substantial discount because
+    neutral is frequently produced by the current fallback
+    logic for technical speech.
+    """
+
+    if sentiment is None:
+        return 0.0
+
+    confidence = safe_confidence(
+        getattr(
+            sentiment,
+            "confidence",
+            0.0,
+        )
+    )
+
+    label = _clean_text(
+        getattr(
+            sentiment,
+            "label",
+            "",
+        )
+    ).lower()
+
+    if label == "neutral":
+        return confidence * 0.50
+
+    return confidence
+
+
+# ============================================================
+# TOPIC EVIDENCE
+# ============================================================
+
+def _topic_evidence(topics):
+    """
+    Calculate topic evidence from the strongest detected topic.
+
+    Topics represent semantic information extracted from the
+    transcript, so a high-confidence topic should be strong
+    evidence for the dominant modality.
+    """
+
+    if not topics:
+        return 0.0
+
+    scores = [
+        safe_confidence(
+            getattr(
+                topic,
+                "confidence",
+                0.0,
+            )
+        )
+        for topic in topics
+    ]
+
+    return max(
+        scores,
+        default=0.0,
+    )
+
+# ============================================================
+# BUILD INTERPRETATION
+# ============================================================
+
+def build_interpretation(
+    faces,
+    speech,
+    sentiment,
+    topics,
+    summary,
+):
+    """
+    Create a concise human-readable interpretation.
+
+    The interpretation reports evidence from the available
+    modalities without pretending that all modalities are
+    independent probabilities.
+    """
+
+    parts = []
+
+    # --------------------------------------------------------
+    # Vision
+    # --------------------------------------------------------
+
+    if faces:
+
+        if len(faces) == 1:
+            parts.append(
+                "One face is present."
+            )
+        else:
+            parts.append(
+                f"{len(faces)} faces are present."
+            )
+
+    # --------------------------------------------------------
+    # Speech
+    # --------------------------------------------------------
+
+    speech_text = ""
+
+    if speech is not None:
+
+        speech_text = _clean_text(
+            getattr(
+                speech,
+                "text",
+                "",
+            )
+        )
+
+        if speech_text:
+
+            parts.append(
+                f'Speech: "{speech_text}"'
+            )
+
+    # --------------------------------------------------------
+    # Sentiment
+    # --------------------------------------------------------
+
+    if sentiment is not None:
+
+        label = _clean_text(
+            getattr(
+                sentiment,
+                "label",
+                "unknown",
+            )
+        ).lower()
+
+        confidence = safe_confidence(
+            getattr(
+                sentiment,
+                "confidence",
+                0.0,
+            )
+        )
+
+        parts.append(
+            f"Sentiment: {label} "
+            f"({confidence:.2f} model confidence)."
+        )
+
+    # --------------------------------------------------------
+    # Topics
+    # --------------------------------------------------------
+
+    topic_names = []
+
+    for topic in topics or []:
+
+        topic_name = _clean_text(
+            getattr(
+                topic,
+                "topic",
+                "",
+            )
+        )
+
+        if topic_name:
+            topic_names.append(topic_name)
+
+    if topic_names:
+
+        parts.append(
+            "Topics: "
+            + ", ".join(topic_names)
+            + "."
+        )
+
+    # --------------------------------------------------------
+    # Summary
+    # --------------------------------------------------------
+
+    summary_text = ""
+
+    if summary is not None:
+
+        summary_text = _clean_text(
+            getattr(
+                summary,
+                "text",
+                "",
+            )
+        )
+
+    # Only add summary if it is meaningfully different from
+    # the complete speech text.
+    if summary_text and summary_text != speech_text:
+
+        parts.append(
+            f"Summary: {summary_text}"
+        )
+
+    # --------------------------------------------------------
+    # Empty event
+    # --------------------------------------------------------
+
+    if not parts:
+
+        return (
+            "No meaningful multimodal information "
+            "was detected."
+        )
+
+    return " ".join(parts)
+
+
+# ============================================================
+# CALCULATE FUSION CONFIDENCE
+# ============================================================
+
+def calculate_fusion_confidence(
+    faces,
+    speech,
+    sentiment,
+    topics,
+    summary,
+):
+    """
+    Calculate evidence-based multimodal confidence.
+
+    IMPORTANT:
+
+    This is NOT a calibrated probability.
+
+    It represents confidence in the available evidence,
+    while avoiding double-counting speech and summary as
+    independent modalities.
+
+    Weighting:
+
+        Vision     25%
+        Speech     35%
+        Sentiment  20%
+        Topics     20%
+
+    Summary is contextual support and therefore does not
+    receive an independent confidence weight.
+    """
+
+    vision = _vision_evidence(
+        faces
+    )
+
+    speech_score = _speech_evidence(
+        speech
+    )
+
+    sentiment_score = _sentiment_evidence(
+        sentiment
+    )
+
+    topic_score = _topic_evidence(
+        topics
+    )
+
+    weighted_scores = []
+    weights = []
+
+    # --------------------------------------------------------
+    # Vision
+    # --------------------------------------------------------
+
+    if vision > 0:
+        weighted_scores.append(
+            vision * 0.25
+        )
+        weights.append(0.25)
+
+    # --------------------------------------------------------
+    # Speech
+    # --------------------------------------------------------
+
+    if speech_score > 0:
+        weighted_scores.append(
+            speech_score * 0.35
+        )
+        weights.append(0.35)
+
+    # --------------------------------------------------------
+    # Sentiment
+    # --------------------------------------------------------
+
+    if sentiment_score > 0:
+        weighted_scores.append(
+            sentiment_score * 0.20
+        )
+        weights.append(0.20)
+
+    # --------------------------------------------------------
+    # Topics
+    # --------------------------------------------------------
+
+    if topic_score > 0:
+        weighted_scores.append(
+            topic_score * 0.20
+        )
+        weights.append(0.20)
+
+    if not weighted_scores:
+        return 0.0
+
+    # --------------------------------------------------------
+    # Normalize for missing modalities
+    # --------------------------------------------------------
+
+    base_confidence = (
+        sum(weighted_scores)
+        / sum(weights)
+    )
+
+    # --------------------------------------------------------
+    # Multimodal support bonus
+    # --------------------------------------------------------
+
+    active_modalities = sum(
+        score > 0
+        for score in (
+            vision,
+            speech_score,
+            sentiment_score,
+            topic_score,
+        )
+    )
+
+    if active_modalities >= 3:
+        base_confidence += 0.05
+
+    elif active_modalities >= 2:
+        base_confidence += 0.025
+
+    return round(
+        min(1.0, base_confidence),
+        4,
+    )
+
+
+# ============================================================
+# DOMINANT MODALITY
+# ============================================================
+
+def get_dominant_modality(
+    faces,
+    speech,
+    sentiment,
+    topics,
+    summary,
+):
+    """
+    Determine the modality providing the strongest
+    independent evidence.
+
+    Summary is intentionally excluded because it is derived
+    from speech and should not compete with speech itself.
+    """
+
+    candidates = {}
+
+    vision = _vision_evidence(
+        faces
+    )
+
+    speech_score = _speech_evidence(
+        speech
+    )
+
+    sentiment_score = _sentiment_evidence(
+        sentiment
+    )
+
+    topic_score = _topic_evidence(
+        topics
+    )
+
+    if vision > 0:
+        candidates["vision"] = vision
+
+    if speech_score > 0:
+        candidates["speech"] = speech_score
+
+    if sentiment_score > 0:
+        candidates["sentiment"] = sentiment_score
+
+    if topic_score > 0:
+        candidates["topics"] = topic_score
+
+    if not candidates:
+        return "none"
+
+    return max(
+        candidates,
+        key=candidates.get,
+    )
+
+
+# ============================================================
+# SYNCHRONIZE EVENT
+# ============================================================
+
+def synchronize_event(
+    event_id,
+    video_id,
+    start_time,
+    end_time,
+    faces=None,
+    speech=None,
+    sentiment=None,
+    topics=None,
+    summary=None,
+):
+    """
+    Central multimodal fusion function.
+
+    Combines the available vision, speech, sentiment,
+    topic, and summary outputs into one MultimodalEvent.
+    """
+
+    faces = faces or []
+    topics = topics or []
+
+    # --------------------------------------------------------
+    # Modality status
+    # --------------------------------------------------------
+
+    modality_status = ModalityStatus(
+        vision=len(faces) > 0,
+
+        speech=(
+            speech is not None
+            and bool(
+                _clean_text(
+                    getattr(
+                        speech,
+                        "text",
+                        "",
+                    )
+                )
+            )
+        ),
+
+        sentiment=(
+            sentiment is not None
+        ),
+
+        topics=len(topics) > 0,
+
+        summary=(
+            summary is not None
+            and bool(
+                _clean_text(
+                    getattr(
+                        summary,
+                        "text",
+                        "",
+                    )
+                )
+            )
+        ),
+    )
+
+    # --------------------------------------------------------
+    # Fusion confidence
+    # --------------------------------------------------------
+
+    fusion_confidence = calculate_fusion_confidence(
+        faces=faces,
+        speech=speech,
+        sentiment=sentiment,
+        topics=topics,
+        summary=summary,
+    )
+
+    # --------------------------------------------------------
+    # Dominant modality
+    # --------------------------------------------------------
+
+    dominant_modality = get_dominant_modality(
+        faces=faces,
+        speech=speech,
+        sentiment=sentiment,
+        topics=topics,
+        summary=summary,
+    )
+
+    # --------------------------------------------------------
+    # Interpretation
+    # --------------------------------------------------------
+
+    interpretation = build_interpretation(
+        faces=faces,
+        speech=speech,
+        sentiment=sentiment,
+        topics=topics,
+        summary=summary,
+    )
+
+    # --------------------------------------------------------
+    # Fusion result
+    # --------------------------------------------------------
+
+    fusion = FusionResult(
+        fusion_confidence=fusion_confidence,
+        dominant_modality=dominant_modality,
+        interpretation=interpretation,
+    )
+
+    # --------------------------------------------------------
+    # Final multimodal event
+    # --------------------------------------------------------
+
+    return MultimodalEvent(
+        event_id=event_id,
+        video_id=video_id,
+        timestamp=start_time,
+        start_time=start_time,
+        end_time=end_time,
+        faces=faces,
+        speech=speech,
+        sentiment=sentiment,
+        topics=topics,
+        summary=summary,
+        modalities=modality_status,
+        fusion=fusion,
+    )

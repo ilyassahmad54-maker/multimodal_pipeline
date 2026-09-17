@@ -1,0 +1,1019 @@
+"""
+Multilingual deterministic topic detector.
+
+Designed for:
+- English
+- Urdu
+- Roman Urdu / Hindi
+- mixed English + South Asian speech
+- short 5-second transcript windows
+- full-video transcripts
+
+The detector intentionally avoids assigning a topic when the evidence
+is too weak. It is better to return [] than to create a false topic.
+"""
+
+import re
+import unicodedata
+from typing import Dict, List, Tuple
+
+
+# ---------------------------------------------------------------------
+# Topic vocabulary
+# ---------------------------------------------------------------------
+
+TOPIC_KEYWORDS: Dict[str, Dict[str, List[str]]] = {
+
+    "Artificial Intelligence": {
+        "strong": [
+            "artificial intelligence",
+            "artificial-intelligence",
+            " ai ",
+            "ai system",
+            "ai model",
+            "ai technology",
+            "ai tools",
+            "ai application",
+            "ai applications",
+            "generative ai",
+            "genai",
+            "machine intelligence",
+            "مصنوعی ذہانت",
+            "مصنوعی ذہانت",
+        ],
+        "support": [
+            "intelligent system",
+            "intelligent systems",
+            "automation",
+            "neural network",
+            "neural networks",
+            "smart system",
+            "smart systems",
+        ],
+    },
+
+    "Machine Learning": {
+        "strong": [
+            "machine learning",
+            "machine-learning",
+            "ml model",
+            "ml models",
+            "ml algorithm",
+            "ml algorithms",
+            "supervised learning",
+            "unsupervised learning",
+            "reinforcement learning",
+            "machine learn",
+        ],
+        "support": [
+            "prediction model",
+            "predictive model",
+            "classification",
+            "regression",
+            "training data",
+            "training model",
+            "model training",
+            "feature engineering",
+            "dataset",
+            "datasets",
+        ],
+    },
+
+    "Deep Learning": {
+        "strong": [
+            "deep learning",
+            "deep-learning",
+            "deep neural",
+            "deep neural network",
+            "deep neural networks",
+            "convolutional neural",
+            "convolutional neural network",
+            "convolutional neural networks",
+            "cnn model",
+            "transformer model",
+            "transformer models",
+            "resnet",
+            "u-net",
+            "vit model",
+            "vision transformer",
+        ],
+        "support": [
+            "neural network",
+            "neural networks",
+            "embedding",
+            "embeddings",
+            "backpropagation",
+            "training epochs",
+            "epoch",
+            "epochs",
+        ],
+    },
+
+    "Multimodal AI": {
+        "strong": [
+            "multimodal ai",
+            "multimodal artificial intelligence",
+            "multimodal",
+            "multi-modal",
+            "multimodel",
+            "multi model",
+            "vision language model",
+            "vision-language model",
+            "vlm",
+            "audio visual model",
+            "audio-visual model",
+        ],
+        "support": [
+            "text and image",
+            "text and video",
+            "image and text",
+            "audio and video",
+            "video and audio",
+            "multiple modalities",
+            "multiple modality",
+            "vision and language",
+            "speech and vision",
+        ],
+    },
+
+    "Computer Vision": {
+        "strong": [
+            "computer vision",
+            "computer-vision",
+            "image recognition",
+            "image classification",
+            "object detection",
+            "face recognition",
+            "facial recognition",
+            "face detection",
+            "facial detection",
+            "image processing",
+            "video processing",
+            "yolo",
+            "opencv",
+            "insightface",
+        ],
+        "support": [
+            "image",
+            "images",
+            "video frame",
+            "video frames",
+            "visual recognition",
+            "visual analysis",
+            "camera",
+            "cameras",
+        ],
+    },
+
+    "Natural Language Processing": {
+        "strong": [
+            "natural language processing",
+            "natural-language processing",
+            "nlp",
+            "language model",
+            "language models",
+            "large language model",
+            "large language models",
+            "llm",
+            "llms",
+            "text classification",
+            "text generation",
+            "speech recognition",
+            "speech-to-text",
+            "text to speech",
+            "sentiment analysis",
+            "named entity recognition",
+            "tokenization",
+            "whisper",
+        ],
+        "support": [
+            "transcription",
+            "transcript",
+            "text analysis",
+            "language understanding",
+            "language translation",
+            "translation",
+            "spoken language",
+        ],
+    },
+
+    "Data Science": {
+        "strong": [
+            "data science",
+            "data-science",
+            "data scientist",
+            "data scientists",
+            "data analysis",
+            "data analytics",
+            "data analyst",
+            "data analysts",
+            "exploratory data analysis",
+            "eda",
+            "data visualization",
+        ],
+        "support": [
+            "statistics",
+            "statistical analysis",
+            "dataset",
+            "datasets",
+            "data cleaning",
+            "data preprocessing",
+            "data pipeline",
+            "data pipelines",
+            "dashboard",
+            "dashboards",
+            "insights",
+        ],
+    },
+
+    "Python Programming": {
+        "strong": [
+            "python programming",
+            "python language",
+            "python code",
+            "python coding",
+            "python",
+            "pandas",
+            "numpy",
+            "scikit-learn",
+            "sklearn",
+            "streamlit",
+        ],
+        "support": [
+            "programming",
+            "coding",
+            "code",
+            "function",
+            "functions",
+            "library",
+            "libraries",
+        ],
+    },
+
+    "Video Analysis": {
+        "strong": [
+            "video analysis",
+            "video analytics",
+            "video intelligence",
+            "video understanding",
+            "video processing",
+            "video classification",
+            "video summarization",
+            "video summary",
+        ],
+        "support": [
+            "video",
+            "videos",
+            "frames",
+            "frame analysis",
+            "temporal analysis",
+            "visual analysis",
+        ],
+    },
+
+    "Healthcare": {
+        "strong": [
+            "healthcare",
+            "health care",
+            "hospital",
+            "hospitals",
+            "doctor",
+            "doctors",
+            "patient",
+            "patients",
+            "medical",
+            "medicine",
+            "clinical",
+            "clinician",
+            "nurse",
+            "nurses",
+            "diagnosis",
+            "diagnostic",
+            "disease",
+            "diseases",
+            "treatment",
+            "therapy",
+            "health",
+            "icu",
+            "nic u",
+            "nicu",
+        ],
+        "support": [
+            "symptom",
+            "symptoms",
+            "surgery",
+            "surgical",
+            "pharmacy",
+            "medication",
+            "medications",
+            "care",
+            "ward",
+            "clinic",
+        ],
+    },
+
+    # -----------------------------------------------------------------
+    # General conversational / media topics
+    # -----------------------------------------------------------------
+
+    "Film & Cinema": {
+        "strong": [
+            "film",
+            "films",
+            "movie",
+            "movies",
+            "cinema",
+            "cinematic",
+            "actor",
+            "actors",
+            "actress",
+            "actresses",
+            "acting",
+            "role",
+            "roles",
+            "character",
+            "characters",
+            "kirdar",
+            "kirdaar",
+            "nibhaya",
+            "nibhaaya",
+            "screening",
+            "screenings",
+            "scene",
+            "scenes",
+            "intimate scenes",
+            "film industry",
+            "movie industry",
+        ],
+        "support": [
+            "director",
+            "directors",
+            "producer",
+            "production",
+            "cast",
+            "performance",
+            "performances",
+            "story",
+            "stories",
+            "release",
+            "released",
+            "audience",
+            "entertainment",
+        ],
+    },
+
+    "Interviews & Conversations": {
+        "strong": [
+            "interview",
+            "interviews",
+            "interviewing",
+            "conversation",
+            "conversations",
+            "talking to",
+            "talk about",
+            "ask you",
+            "ask him",
+            "ask her",
+            "what was the feedback",
+            "what do you think",
+            "how do you feel",
+            "tell us",
+            "tell me",
+            "aap se sawaal",
+            "aap se sawal",
+            "aap se ek sawaal",
+            "aap se ek sawal",
+            "sawaal",
+            "sawal",
+        ],
+        "support": [
+            "question",
+            "questions",
+            "answer",
+            "answers",
+            "asked",
+            "responded",
+            "response",
+            "feedback",
+            "discussion",
+            "discussion with",
+        ],
+    },
+
+    "Public Opinion & Audience Reception": {
+        "strong": [
+            "audience feedback",
+            "audience reaction",
+            "audience reactions",
+            "public opinion",
+            "public reaction",
+            "public reactions",
+            "audience reception",
+            "people loved",
+            "people love",
+            "people liked",
+            "people like",
+            "people think",
+            "what people think",
+            "what will people think",
+            "reaction",
+            "reactions",
+            "feedback",
+            "positive feedback",
+            "negative feedback",
+            "loved film",
+            "loved it",
+            "talked negatively",
+            "talked positively",
+        ],
+        "support": [
+            "opinion",
+            "opinions",
+            "welcoming",
+            "reception",
+            "respond",
+            "response",
+            "everyone",
+            "unanimously",
+            "comfortable",
+            "uncomfortable",
+            "getting used to",
+            "used to it",
+        ],
+    },
+
+    "Relationships & Family": {
+        "strong": [
+            "family",
+            "families",
+            "relationship",
+            "relationships",
+            "husband",
+            "wife",
+            "mother",
+            "father",
+            "brother",
+            "sister",
+            "parents",
+            "children",
+            "child",
+            "people love each other",
+            "love each other",
+        ],
+        "support": [
+            "person in a family",
+            "member of a family",
+            "couple",
+            "partner",
+            "together",
+            "loved one",
+            "loved ones",
+        ],
+    },
+
+    "Society & Culture": {
+        "strong": [
+            "society",
+            "culture",
+            "social",
+            "community",
+            "communities",
+            "social issue",
+            "social issues",
+            "cultural",
+            "culturally",
+            "socially",
+            "society and culture",
+        ],
+        "support": [
+            "people",
+            "public",
+            "community",
+            "opinion",
+            "tradition",
+            "traditions",
+            "values",
+            "acceptance",
+            "accepted",
+            "attitude",
+            "attitudes",
+        ],
+    },
+
+    "Education & Learning": {
+        "strong": [
+            "education",
+            "educational",
+            "learning",
+            "learn",
+            "student",
+            "students",
+            "university",
+            "school",
+            "teacher",
+            "teachers",
+            "exam",
+            "exams",
+            "course",
+            "courses",
+            "degree",
+            "lecture",
+            "lectures",
+        ],
+        "support": [
+            "study",
+            "studying",
+            "class",
+            "classes",
+            "assignment",
+            "assignments",
+            "lesson",
+            "lessons",
+            "academic",
+            "academics",
+        ],
+    },
+
+    "Sports": {
+        # IMPORTANT:
+        # Do NOT use generic words such as "team", "game", "play",
+        # "match", or "coach" by themselves. They create many false
+        # positives in interviews, business, films, and ordinary speech.
+        "strong": [
+            "football",
+            "soccer",
+            "cricket",
+            "basketball",
+            "baseball",
+            "tennis",
+            "hockey",
+            "rugby",
+            "volleyball",
+            "athletics",
+            "olympics",
+            "olympic",
+            "fifa",
+            "ipl",
+            "psl",
+            "nba",
+            "nfl",
+            "uefa",
+            "champions league",
+            "world cup",
+            "sports",
+            "sporting event",
+            "sporting events",
+            "athlete",
+            "athletes",
+            "stadium",
+            "tournament",
+            "tournaments",
+            "championship",
+            "championships",
+            "batting",
+            "bowling",
+            "wicket",
+            "wickets",
+            "goalkeeper",
+            "goalkeeper",
+            "striker",
+            "referee",
+            "umpire",
+        ],
+        "support": [
+            "match",
+            "matches",
+            "league",
+            "leagues",
+            "score",
+            "scores",
+            "scored",
+            "player",
+            "players",
+            "coach",
+            "coaches",
+            "captain",
+            "captains",
+            "medal",
+            "medals",
+            "race",
+            "racing",
+        ],
+    },
+}
+
+
+# ---------------------------------------------------------------------
+# Normalization
+# ---------------------------------------------------------------------
+
+def normalize_text(text: str) -> str:
+    """
+    Normalize Unicode, punctuation and common Whisper artifacts while
+    preserving Urdu/Arabic script and Roman Urdu.
+    """
+    if not text:
+        return ""
+
+    text = str(text)
+
+    # Unicode normalization.
+    text = unicodedata.normalize("NFKC", text)
+
+    # Whisper / ASR artifacts.
+    replacements = {
+        "\uFFFD": " ",
+        "multi -model": "multimodal",
+        "multi-model": "multimodal",
+        "multi model": "multimodal",
+        "multi  model": "multimodal",
+        "multi - model": "multimodal",
+        "a.i.": "ai",
+        "a.i": "ai",
+    }
+
+    for old, new in replacements.items():
+        text = text.replace(old, new)
+
+    # Normalize apostrophes/dashes.
+    text = (
+        text.replace("’", "'")
+        .replace("‘", "'")
+        .replace("–", "-")
+        .replace("—", "-")
+    )
+
+    # Collapse whitespace.
+    text = re.sub(r"\s+", " ", text).strip()
+
+    return text
+
+
+def _normalized_for_matching(text: str) -> str:
+    """
+    Lowercase Latin text but preserve non-Latin scripts.
+    """
+    text = normalize_text(text)
+    return text.lower()
+
+
+# ---------------------------------------------------------------------
+# Matching helpers
+# ---------------------------------------------------------------------
+
+def _contains_phrase(text: str, phrase: str) -> bool:
+    """
+    Safe phrase matching.
+
+    English / Roman Urdu phrases use boundaries.
+    Non-Latin phrases use direct substring matching.
+    """
+    phrase = normalize_text(phrase).lower()
+
+    if not phrase:
+        return False
+
+    # Non-ASCII keyword: direct Unicode substring is more reliable.
+    if any(ord(ch) > 127 for ch in phrase):
+        return phrase in text
+
+    # Handle keywords containing spaces/hyphens safely.
+    escaped = re.escape(phrase)
+
+    # For very short tokens such as "ai", require word boundaries.
+    return re.search(r"(?<![a-z0-9_])" + escaped + r"(?![a-z0-9_])", text) is not None
+
+
+def _count_matches(text: str, keywords: List[str]) -> Tuple[int, List[str]]:
+    count = 0
+    matched = []
+
+    for keyword in keywords:
+        if _contains_phrase(text, keyword):
+            count += 1
+            matched.append(keyword)
+
+    return count, matched
+
+
+# ---------------------------------------------------------------------
+# Special contextual rules
+# ---------------------------------------------------------------------
+
+def _apply_context_rules(text: str, scores: Dict[str, float], evidence: Dict[str, List[str]]) -> None:
+    """
+    Contextual boosts / protection against common false positives.
+    """
+
+    # -------------------------------------------------------------
+    # Film interview context
+    # -------------------------------------------------------------
+    film_words = [
+        "film",
+        "movie",
+        "cinema",
+        "actor",
+        "acting",
+        "role",
+        "character",
+        "kirdar",
+        "screening",
+        "scene",
+        "scenes",
+    ]
+
+    interview_words = [
+        "interview",
+        "question",
+        "questions",
+        "ask you",
+        "what was the feedback",
+        "what do you think",
+        "tell us",
+        "sawaal",
+        "sawal",
+    ]
+
+    opinion_words = [
+        "feedback",
+        "reaction",
+        "reactions",
+        "opinion",
+        "opinions",
+        "loved",
+        "liked",
+        "audience",
+        "people think",
+        "people love",
+        "people loved",
+        "unanimously",
+    ]
+
+    film_count, film_hits = _count_matches(text, film_words)
+    interview_count, interview_hits = _count_matches(text, interview_words)
+    opinion_count, opinion_hits = _count_matches(text, opinion_words)
+
+    if film_count >= 2 and interview_count >= 1:
+        scores["Film & Cinema"] = max(scores.get("Film & Cinema", 0.0), 0.88)
+        evidence.setdefault("Film & Cinema", []).extend(film_hits + interview_hits)
+
+    if interview_count >= 1 and opinion_count >= 1:
+        scores["Interviews & Conversations"] = max(
+            scores.get("Interviews & Conversations", 0.0),
+            0.86,
+        )
+        scores["Public Opinion & Audience Reception"] = max(
+            scores.get("Public Opinion & Audience Reception", 0.0),
+            0.84,
+        )
+        evidence.setdefault("Interviews & Conversations", []).extend(interview_hits)
+        evidence.setdefault("Public Opinion & Audience Reception", []).extend(opinion_hits)
+
+    # -------------------------------------------------------------
+    # Sports protection
+    #
+    # "team" alone must NEVER create Sports.
+    # "game", "match", "play", etc. alone are also too ambiguous.
+    # -------------------------------------------------------------
+    sports_strong_count, sports_strong_hits = _count_matches(
+        text,
+        TOPIC_KEYWORDS["Sports"]["strong"],
+    )
+
+    if sports_strong_count == 0:
+        scores.pop("Sports", None)
+        evidence.pop("Sports", None)
+    else:
+        # If film context is very strong and the only possible sports
+        # evidence is generic support language, suppress Sports.
+        film_count_now, _ = _count_matches(
+            text,
+            TOPIC_KEYWORDS["Film & Cinema"]["strong"],
+        )
+
+        if film_count_now >= 2 and sports_strong_count < 2:
+            scores.pop("Sports", None)
+            evidence.pop("Sports", None)
+        else:
+            evidence.setdefault("Sports", []).extend(sports_strong_hits)
+
+
+# ---------------------------------------------------------------------
+# Main topic detector
+# ---------------------------------------------------------------------
+
+def identify_topics(
+    text: str,
+    max_topics: int = 3,
+) -> List[Dict[str, object]]:
+    """
+    Detect the most relevant topics in a transcript.
+
+    Returns:
+        [
+            {
+                "topic": "Film & Cinema",
+                "confidence": 0.91
+            },
+            ...
+        ]
+
+    The detector is intentionally conservative.
+    """
+
+    if not text or not str(text).strip():
+        return []
+
+    normalized = _normalized_for_matching(text)
+
+    if not normalized:
+        return []
+
+    scores: Dict[str, float] = {}
+    evidence: Dict[str, List[str]] = {}
+
+    # -------------------------------------------------------------
+    # Keyword scoring
+    # -------------------------------------------------------------
+
+    for topic, groups in TOPIC_KEYWORDS.items():
+
+        strong_count, strong_hits = _count_matches(
+            normalized,
+            groups.get("strong", []),
+        )
+
+        support_count, support_hits = _count_matches(
+            normalized,
+            groups.get("support", []),
+        )
+
+        if strong_count == 0 and support_count == 0:
+            continue
+
+        # Strong keyword = primary evidence.
+        score = 0.0
+
+        if strong_count >= 1:
+            score += 0.76
+
+        # Additional strong evidence.
+        if strong_count >= 2:
+            score += min(0.14, (strong_count - 1) * 0.07)
+
+        # Supporting evidence.
+        if support_count >= 1:
+            score += min(0.10, support_count * 0.025)
+
+        score = min(score, 0.99)
+
+        scores[topic] = score
+        evidence[topic] = strong_hits + support_hits
+
+    # Context-specific improvements.
+    _apply_context_rules(normalized, scores, evidence)
+
+    # -------------------------------------------------------------
+    # Confidence adjustments
+    # -------------------------------------------------------------
+
+    results = []
+
+    for topic, score in scores.items():
+
+        hits = evidence.get(topic, [])
+
+        if not hits:
+            continue
+
+        # Remove duplicate evidence.
+        unique_hits = []
+        for hit in hits:
+            if hit not in unique_hits:
+                unique_hits.append(hit)
+
+        # Conservative minimum thresholds.
+        #
+        # Strong evidence gets a lower threshold because some
+        # 5-second windows naturally contain only one key phrase.
+        strong_hits = [
+            h for h in unique_hits
+            if h in TOPIC_KEYWORDS.get(topic, {}).get("strong", [])
+        ]
+
+        if strong_hits:
+            threshold = 0.74
+        else:
+            threshold = 0.80
+
+        if score < threshold:
+            continue
+
+        # Clamp.
+        score = max(0.0, min(float(score), 0.99))
+
+        results.append(
+            {
+                "topic": topic,
+                "confidence": round(score, 2),
+            }
+        )
+
+    # -------------------------------------------------------------
+    # Sort and return top topics
+    # -------------------------------------------------------------
+
+    results.sort(
+        key=lambda x: float(x["confidence"]),
+        reverse=True,
+    )
+
+    return results[:max_topics]
+
+
+# ---------------------------------------------------------------------
+# Command-line tests
+# ---------------------------------------------------------------------
+
+if __name__ == "__main__":
+
+    test_texts = [
+
+        (
+            "AI test",
+            """
+            Artificial intelligence, machine learning and deep learning
+            are transforming multimodal AI systems and computer vision.
+            """,
+        ),
+
+        (
+            "Film interview test",
+            """
+            Fawad, actually I want to ask you about the film.
+            What was the feedback from the audience?
+            People loved the movie and the character.
+            What do you think about the reactions?
+            """,
+        ),
+
+        (
+            "Healthcare test",
+            """
+            The doctor discussed the patient's treatment at the hospital.
+            The medical team reviewed the diagnosis and medication.
+            """,
+        ),
+
+        (
+            "Sports test",
+            """
+            The cricket team won the match after an excellent batting
+            performance. The player scored a century.
+            """,
+        ),
+
+        (
+            "Team false-positive test",
+            """
+            I have such a wonderful team that I've invested my trust in
+            and it's paid off.
+            """,
+        ),
+
+        (
+            "Education test",
+            """
+            Students at the university are learning Python and
+            preparing for their exams.
+            """,
+        ),
+
+        (
+            "Roman Urdu film test",
+            """
+            Fawad aap se ek sawaal, bohat achcha kirdar aapne nibhaya
+            aur career ke is maqam pe is tarah ka kirdar nibhane ka
+            jo aapka jazba hai usko salam karte hain.
+            """,
+        ),
+    ]
+
+    print("=" * 70)
+    print("TOPIC DETECTOR TEST")
+    print("=" * 70)
+
+    for name, text in test_texts:
+        print(f"\n{name}")
+        print("-" * 70)
+
+        results = identify_topics(text)
+
+        if results:
+            for item in results:
+                print(
+                    f"  {item['topic']}: "
+                    f"{item['confidence']:.2f}"
+                )
+        else:
+            print("  []")

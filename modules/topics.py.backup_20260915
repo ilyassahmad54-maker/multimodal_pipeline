@@ -1,0 +1,1161 @@
+"""
+Multilingual / noisy-text topic detection for the NCAI Multimodal
+Video Intelligence Pipeline.
+
+Design goals:
+- Preserve the original specialized AI/Data Science topics.
+- Add broader general-purpose video topics.
+- Work reasonably well with Whisper ASR noise.
+- Work on short 5-second event transcripts.
+- Remain deterministic and fully offline.
+- Return a compact list of topic dictionaries.
+
+Public API:
+    identify_topics(text)
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from typing import Any, Dict, List
+
+
+# ============================================================
+# TEXT NORMALIZATION
+# ============================================================
+
+def normalize_text(text: str) -> str:
+    """
+    Normalize noisy Whisper text while preserving useful words.
+
+    This intentionally does NOT attempt aggressive grammar correction.
+    Topic detection should tolerate ASR mistakes rather than rewriting
+    the transcript.
+    """
+    if not text:
+        return ""
+
+    text = str(text)
+
+    # Unicode normalization
+    text = unicodedata.normalize("NFKC", text)
+
+    # Known Whisper / ASR technical variants
+    replacements = {
+        "multi -model": "multimodal",
+        "multi-model": "multimodal",
+        "multi model": "multimodal",
+        "machine -learning": "machine learning",
+        "machine-learning": "machine learning",
+        "deep -learning": "deep learning",
+        "deep-learning": "deep learning",
+        "data -science": "data science",
+        "data-science": "data science",
+        "computer -vision": "computer vision",
+        "computer-vision": "computer vision",
+        "natural -language": "natural language",
+        "natural-language": "natural language",
+        "artificial -intelligence": "artificial intelligence",
+        "artificial-intelligence": "artificial intelligence",
+    }
+
+    lowered = text.lower()
+
+    for old, new in replacements.items():
+        lowered = lowered.replace(old, new)
+
+    # Remove replacement characters / obvious corruption
+    lowered = lowered.replace("�", " ")
+
+    # Normalize whitespace
+    lowered = re.sub(r"\s+", " ", lowered).strip()
+
+    return lowered
+
+
+def _ascii_tokens(text: str) -> List[str]:
+    """
+    Tokenize English/Roman Urdu/Hindi text.
+
+    Keeps apostrophes inside words.
+    """
+    return re.findall(r"[a-z0-9]+(?:['-][a-z0-9]+)*", text.lower())
+
+
+def _contains_word(text: str, term: str) -> bool:
+    """
+    Word-boundary matching for Latin-script terms.
+
+    Handles multi-word phrases safely.
+    """
+    pattern = r"(?<![a-z0-9])" + re.escape(term.lower()) + r"(?![a-z0-9])"
+    return re.search(pattern, text.lower()) is not None
+
+
+def _contains_any(text: str, terms: List[str]) -> bool:
+    return any(_contains_word(text, term) for term in terms)
+
+
+def _count_matches(text: str, terms: List[str]) -> int:
+    return sum(1 for term in terms if _contains_word(text, term))
+
+
+# ============================================================
+# SPECIALIZED TOPICS
+# ============================================================
+
+# These are the original project topics.
+# Keep them stable because they are useful for the NCAI/DS/AI
+# videos already tested in the project.
+
+SPECIALIZED_TOPICS: Dict[str, Dict[str, Any]] = {
+    "Artificial Intelligence": {
+        "strong": [
+            "artificial intelligence",
+            "artificial intelligence",
+            " ai ",
+            "generative ai",
+            "genai",
+            "large language model",
+            "large language models",
+            "llm",
+            "llms",
+            "foundation model",
+            "foundation models",
+        ],
+        "support": [
+            "intelligent system",
+            "intelligent systems",
+            "ai model",
+            "ai models",
+            "ai system",
+            "ai systems",
+            "automation",
+            "generative",
+        ],
+    },
+
+    "Machine Learning": {
+        "strong": [
+            "machine learning",
+            "machine-learning",
+            "ml model",
+            "ml models",
+            "supervised learning",
+            "unsupervised learning",
+            "reinforcement learning",
+            "classification model",
+            "regression model",
+        ],
+        "support": [
+            "training data",
+            "train a model",
+            "train model",
+            "prediction model",
+            "predictive model",
+            "feature engineering",
+            "features",
+            "dataset",
+            "model training",
+        ],
+    },
+
+    "Deep Learning": {
+        "strong": [
+            "deep learning",
+            "deep-learning",
+            "neural network",
+            "neural networks",
+            "cnn",
+            "rnn",
+            "lstm",
+            "transformer",
+            "transformers",
+            "resnet",
+            "u-net",
+            "unet",
+            "vision transformer",
+            "vit",
+        ],
+        "support": [
+            "neural",
+            "embedding",
+            "embeddings",
+            "backpropagation",
+            "epoch",
+            "epochs",
+            "fine tuning",
+            "fine-tuning",
+        ],
+    },
+
+    "Multimodal AI": {
+        "strong": [
+            "multimodal",
+            "multimodal ai",
+            "multimodal model",
+            "multimodal models",
+            "vision language model",
+            "vision-language model",
+            "audio visual",
+            "audio-visual",
+            "text and image",
+            "text image and audio",
+        ],
+        "support": [
+            "multiple modalities",
+            "modality",
+            "modalities",
+            "vision and language",
+            "audio and video",
+            "video and audio",
+        ],
+    },
+
+    "Computer Vision": {
+        "strong": [
+            "computer vision",
+            "object detection",
+            "face recognition",
+            "facial recognition",
+            "image classification",
+            "image segmentation",
+            "semantic segmentation",
+            "instance segmentation",
+            "yolo",
+            "opencv",
+            "insightface",
+        ],
+        "support": [
+            "image processing",
+            "video processing",
+            "face detection",
+            "faces",
+            "bounding box",
+            "bounding boxes",
+            "visual recognition",
+            "visual analysis",
+        ],
+    },
+
+    "Natural Language Processing": {
+        "strong": [
+            "natural language processing",
+            "natural-language processing",
+            "nlp",
+            "text classification",
+            "sentiment analysis",
+            "named entity recognition",
+            "ner",
+            "language model",
+            "language models",
+            "speech recognition",
+            "speech to text",
+            "text to speech",
+        ],
+        "support": [
+            "text processing",
+            "tokenization",
+            "tokenizer",
+            "transcription",
+            "transcript",
+            "language understanding",
+            "text analysis",
+        ],
+    },
+
+    "Data Science": {
+        "strong": [
+            "data science",
+            "data scientist",
+            "data analysis",
+            "data analytics",
+            "data analyst",
+            "exploratory data analysis",
+            "eda",
+            "data visualization",
+            "data preprocessing",
+        ],
+        "support": [
+            "dataset",
+            "datasets",
+            "data cleaning",
+            "data cleaning",
+            "statistics",
+            "statistical analysis",
+            "visualization",
+            "dashboard",
+            "analytics",
+        ],
+    },
+
+    "Python Programming": {
+        "strong": [
+            "python",
+            "python programming",
+            "python code",
+            "python script",
+            "python library",
+            "python libraries",
+            "pandas",
+            "numpy",
+            "scikit learn",
+            "scikit-learn",
+            "matplotlib",
+        ],
+        "support": [
+            "programming",
+            "code",
+            "coding",
+            "script",
+            "library",
+            "libraries",
+            "function",
+            "functions",
+        ],
+    },
+
+    "Video Analysis": {
+        "strong": [
+            "video analysis",
+            "video analytics",
+            "video intelligence",
+            "video processing",
+            "video understanding",
+            "video classification",
+            "video summarization",
+        ],
+        "support": [
+            "video",
+            "frames",
+            "frame",
+            "timestamp",
+            "timestamps",
+            "scene",
+            "scenes",
+            "temporal",
+        ],
+    },
+
+    "Healthcare": {
+        "strong": [
+            "healthcare",
+            "health care",
+            "hospital",
+            "hospitals",
+            "doctor",
+            "doctors",
+            "patient",
+            "patients",
+            "medical",
+            "medicine",
+            "clinical",
+            "diagnosis",
+            "diagnostic",
+            "disease",
+            "diseases",
+            "nurse",
+            "nurses",
+            "health",
+        ],
+        "support": [
+            "treatment",
+            "symptoms",
+            "surgery",
+            "clinic",
+            "clinics",
+            "pharmacy",
+            "medication",
+            "therapy",
+        ],
+    },
+}
+
+
+# ============================================================
+# GENERAL VIDEO TOPICS
+# ============================================================
+
+# These topics allow the pipeline to handle videos outside AI/Data
+# Science.  Strong terms carry more weight than support terms.
+
+GENERAL_TOPICS: Dict[str, Dict[str, Any]] = {
+
+    "Film & Cinema": {
+        "strong": [
+            "film",
+            "movie",
+            "movies",
+            "cinema",
+            "screening",
+            "screenings",
+            "filmmaking",
+            "film making",
+            "director",
+            "directors",
+            "actor",
+            "actors",
+            "actress",
+            "acting",
+            "role",
+            "roles",
+            "character",
+            "characters",
+            "kirdar",
+            "kirdaar",
+        ],
+        "support": [
+            "scene",
+            "scenes",
+            "script",
+            "story",
+            "storyline",
+            "cast",
+            "performance",
+            "performances",
+            "dialogue",
+            "production",
+        ],
+    },
+
+    "Entertainment": {
+        "strong": [
+            "entertainment",
+            "celebrity",
+            "celebrities",
+            "showbiz",
+            "music",
+            "singer",
+            "singers",
+            "concert",
+            "concerts",
+            "drama",
+            "dramas",
+            "television",
+            "tv show",
+            "tv shows",
+        ],
+        "support": [
+            "actor",
+            "actress",
+            "acting",
+            "film",
+            "movie",
+            "performance",
+            "star",
+            "stars",
+        ],
+    },
+
+    "Interviews & Conversations": {
+        "strong": [
+            "interview",
+            "interviews",
+            "interviewer",
+            "interviewee",
+            "conversation",
+            "conversations",
+            "ask you",
+            "i want to ask",
+            "what was the feedback",
+            "what do you think",
+            "how do you feel",
+        ],
+        "support": [
+            "question",
+            "questions",
+            "answer",
+            "answers",
+            "tell me",
+            "talk about",
+            "speaking about",
+            "discuss",
+            "discussion",
+        ],
+    },
+
+    "Public Opinion & Audience Reception": {
+        "strong": [
+            "feedback",
+            "audience",
+            "audiences",
+            "reaction",
+            "reactions",
+            "people think",
+            "people loved",
+            "people love",
+            "people have loved",
+            "public opinion",
+            "opinion",
+            "opinions",
+            "review",
+            "reviews",
+        ],
+        "support": [
+            "loved",
+            "love",
+            "liked",
+            "like",
+            "negative",
+            "positively",
+            "negatively",
+            "response",
+            "responses",
+            "reception",
+        ],
+    },
+
+    "Society & Culture": {
+        "strong": [
+            "society",
+            "social",
+            "culture",
+            "cultural",
+            "community",
+            "communities",
+            "family",
+            "families",
+            "tradition",
+            "traditions",
+            "social issue",
+            "social issues",
+        ],
+        "support": [
+            "people",
+            "society",
+            "values",
+            "relationship",
+            "relationships",
+            "public",
+            "community",
+            "life",
+        ],
+    },
+
+    "Relationships & Family": {
+        "strong": [
+            "family",
+            "families",
+            "husband",
+            "wife",
+            "marriage",
+            "married",
+            "relationship",
+            "relationships",
+            "couple",
+            "couples",
+            "love each other",
+        ],
+        "support": [
+            "mother",
+            "father",
+            "parents",
+            "children",
+            "child",
+            "brother",
+            "sister",
+            "partner",
+        ],
+    },
+
+    "Politics & Current Affairs": {
+        "strong": [
+            "politics",
+            "political",
+            "government",
+            "election",
+            "elections",
+            "president",
+            "prime minister",
+            "minister",
+            "parliament",
+            "politician",
+            "politicians",
+        ],
+        "support": [
+            "policy",
+            "policies",
+            "vote",
+            "voting",
+            "party",
+            "parties",
+            "country",
+            "government",
+        ],
+    },
+
+    "Business & Finance": {
+        "strong": [
+            "business",
+            "businesses",
+            "company",
+            "companies",
+            "startup",
+            "startups",
+            "entrepreneur",
+            "entrepreneurship",
+            "finance",
+            "financial",
+            "investment",
+            "investments",
+            "market",
+            "markets",
+            "economy",
+            "economic",
+        ],
+        "support": [
+            "money",
+            "revenue",
+            "profit",
+            "sales",
+            "customer",
+            "customers",
+            "management",
+            "industry",
+            "industries",
+        ],
+    },
+
+    "Education & Learning": {
+        "strong": [
+            "education",
+            "school",
+            "schools",
+            "university",
+            "universities",
+            "college",
+            "colleges",
+            "student",
+            "students",
+            "teacher",
+            "teachers",
+            "learning",
+            "teaching",
+            "course",
+            "courses",
+            "exam",
+            "exams",
+        ],
+        "support": [
+            "class",
+            "classes",
+            "lecture",
+            "lectures",
+            "study",
+            "studying",
+            "degree",
+            "academic",
+            "academics",
+            "skill",
+            "skills",
+        ],
+    },
+
+    "Sports": {
+        "strong": [
+            "sports",
+            "sport",
+            "football",
+            "soccer",
+            "cricket",
+            "basketball",
+            "tennis",
+            "hockey",
+            "match",
+            "matches",
+            "player",
+            "players",
+            "team",
+            "teams",
+            "coach",
+            "coaches",
+        ],
+        "support": [
+            "game",
+            "games",
+            "score",
+            "scores",
+            "goal",
+            "goals",
+            "win",
+            "won",
+            "loss",
+            "tournament",
+            "tournaments",
+        ],
+    },
+
+    "Travel & Places": {
+        "strong": [
+            "travel",
+            "travelling",
+            "traveling",
+            "tourism",
+            "tourist",
+            "tourists",
+            "vacation",
+            "holiday",
+            "holidays",
+            "trip",
+            "trips",
+            "journey",
+            "hotel",
+            "hotels",
+        ],
+        "support": [
+            "city",
+            "cities",
+            "country",
+            "countries",
+            "airport",
+            "airports",
+            "flight",
+            "flights",
+            "beach",
+            "mountain",
+            "destination",
+            "destinations",
+        ],
+    },
+
+    "Food & Cooking": {
+        "strong": [
+            "food",
+            "cooking",
+            "recipe",
+            "recipes",
+            "restaurant",
+            "restaurants",
+            "kitchen",
+            "chef",
+            "chefs",
+            "cuisine",
+            "cuisines",
+        ],
+        "support": [
+            "eat",
+            "eating",
+            "dish",
+            "dishes",
+            "meal",
+            "meals",
+            "taste",
+            "delicious",
+            "ingredient",
+            "ingredients",
+        ],
+    },
+
+    "Technology": {
+        "strong": [
+            "technology",
+            "technologies",
+            "software",
+            "hardware",
+            "computer",
+            "computers",
+            "internet",
+            "smartphone",
+            "smartphones",
+            "app",
+            "apps",
+            "application",
+            "applications",
+            "digital",
+        ],
+        "support": [
+            "device",
+            "devices",
+            "online",
+            "website",
+            "web",
+            "platform",
+            "platforms",
+            "system",
+            "systems",
+        ],
+    },
+
+    "Mental Health & Wellbeing": {
+        "strong": [
+            "mental health",
+            "mental illness",
+            "anxiety",
+            "depression",
+            "stress",
+            "wellbeing",
+            "well-being",
+            "therapy",
+            "therapist",
+            "mindfulness",
+        ],
+        "support": [
+            "emotional",
+            "emotion",
+            "emotions",
+            "peace",
+            "happiness",
+            "sad",
+            "sadness",
+            "worry",
+            "worried",
+        ],
+    },
+}
+
+
+# ============================================================
+# SPECIAL HEURISTICS
+# ============================================================
+
+def _interview_signal(text: str) -> float:
+    """
+    Detect interview-style language even when the word 'interview'
+    itself was not recognized by Whisper.
+    """
+    signals = [
+        "i want to ask you",
+        "what was the feedback",
+        "what do you think",
+        "how do you feel",
+        "tell me",
+        "you just come back",
+        "what was the reaction",
+        "what will people think",
+        "aap se ek",
+        "aap se ek sawaal",
+        "sawaal",
+        "sawal",
+    ]
+
+    hits = sum(1 for s in signals if s in text)
+
+    if hits >= 3:
+        return 0.99
+    if hits == 2:
+        return 0.90
+    if hits == 1:
+        return 0.78
+
+    return 0.0
+
+
+def _film_signal(text: str) -> float:
+    """
+    Strong contextual signal for film/cinema content.
+    """
+    signals = [
+        "film",
+        "movie",
+        "cinema",
+        "screening",
+        "screenings",
+        "filmmaking",
+        "acting",
+        "actor",
+        "actress",
+        "kirdar",
+        "kirdaar",
+        "character",
+        "characters",
+        "intimate scenes",
+    ]
+
+    hits = sum(1 for s in signals if _contains_word(text, s))
+
+    if hits >= 4:
+        return 0.99
+    if hits >= 2:
+        return 0.90
+    if hits == 1:
+        return 0.76
+
+    return 0.0
+
+
+def _audience_signal(text: str) -> float:
+    """
+    Detect audience/reception discussion.
+    """
+    signals = [
+        "feedback",
+        "audience",
+        "reaction",
+        "reactions",
+        "people loved",
+        "people love",
+        "people have loved",
+        "people think",
+        "opinion",
+        "opinions",
+        "review",
+        "reviews",
+        "negative",
+        "positively",
+        "negatively",
+        "reception",
+    ]
+
+    hits = 0
+
+    for signal in signals:
+        if " " in signal:
+            if signal in text:
+                hits += 1
+        elif _contains_word(text, signal):
+            hits += 1
+
+    if hits >= 3:
+        return 0.99
+    if hits == 2:
+        return 0.90
+    if hits == 1:
+        return 0.76
+
+    return 0.0
+
+
+# ============================================================
+# SCORING
+# ============================================================
+
+def _score_topic(
+    text: str,
+    config: Dict[str, Any],
+) -> float:
+    """
+    Score one topic.
+
+    Strong matches dominate. Support matches provide additional
+    evidence. Scores are capped at 0.99.
+    """
+    strong = config.get("strong", [])
+    support = config.get("support", [])
+
+    strong_hits = _count_matches(text, strong)
+    support_hits = _count_matches(text, support)
+
+    if strong_hits == 0 and support_hits < 2:
+        return 0.0
+
+    score = 0.0
+
+    if strong_hits >= 1:
+        score += 0.75
+
+        # Additional independent strong signals
+        score += min(0.20, 0.08 * (strong_hits - 1))
+
+    # Support evidence
+    if support_hits:
+        score += min(0.20, 0.05 * support_hits)
+
+    return min(0.99, round(score, 3))
+
+
+def _topic_result(topic: str, confidence: float) -> Dict[str, Any]:
+    """
+    Keep the result format compatible with the existing pipeline.
+    """
+    return {
+        "topic": topic,
+        "confidence": round(float(confidence), 3),
+    }
+
+
+# ============================================================
+# MAIN PUBLIC FUNCTION
+# ============================================================
+
+def identify_topics(text: str) -> List[Dict[str, Any]]:
+    """
+    Identify the strongest topics in a transcript/event.
+
+    Returns:
+        [
+            {
+                "topic": "...",
+                "confidence": 0.95
+            },
+            ...
+        ]
+
+    Maximum of 3 topics are returned.
+    """
+    if not text or not str(text).strip():
+        return []
+
+    normalized = normalize_text(text)
+
+    if not normalized:
+        return []
+
+    candidates: List[Dict[str, Any]] = []
+
+    # --------------------------------------------------------
+    # 1. Existing specialized topics
+    # --------------------------------------------------------
+    for topic, config in SPECIALIZED_TOPICS.items():
+        score = _score_topic(normalized, config)
+
+        if score > 0:
+            candidates.append(
+                _topic_result(topic, score)
+            )
+
+    # --------------------------------------------------------
+    # 2. General-purpose topics
+    # --------------------------------------------------------
+    for topic, config in GENERAL_TOPICS.items():
+        score = _score_topic(normalized, config)
+
+        if score > 0:
+            candidates.append(
+                _topic_result(topic, score)
+            )
+
+    # --------------------------------------------------------
+    # 3. Contextual heuristics
+    # --------------------------------------------------------
+
+    interview_score = _interview_signal(normalized)
+
+    if interview_score > 0:
+        candidates.append(
+            _topic_result(
+                "Interviews & Conversations",
+                interview_score,
+            )
+        )
+
+    film_score = _film_signal(normalized)
+
+    if film_score > 0:
+        candidates.append(
+            _topic_result(
+                "Film & Cinema",
+                film_score,
+            )
+        )
+
+    audience_score = _audience_signal(normalized)
+
+    if audience_score > 0:
+        candidates.append(
+            _topic_result(
+                "Public Opinion & Audience Reception",
+                audience_score,
+            )
+        )
+
+    # --------------------------------------------------------
+    # 4. Deduplicate topics
+    # --------------------------------------------------------
+
+    best: Dict[str, float] = {}
+
+    for item in candidates:
+        topic = item["topic"]
+        confidence = float(item["confidence"])
+
+        if topic not in best or confidence > best[topic]:
+            best[topic] = confidence
+
+    # --------------------------------------------------------
+    # 5. Sort by confidence
+    # --------------------------------------------------------
+
+    ranked = sorted(
+        best.items(),
+        key=lambda x: (-x[1], x[0]),
+    )
+
+    # --------------------------------------------------------
+    # 6. Return top 3
+    # --------------------------------------------------------
+
+    return [
+        _topic_result(topic, confidence)
+        for topic, confidence in ranked[:3]
+    ]
+
+
+# ============================================================
+# COMPATIBILITY HELPERS
+# ============================================================
+
+def get_topic_names(text: str) -> List[str]:
+    """
+    Convenience helper returning only topic names.
+    """
+    return [
+        item["topic"]
+        for item in identify_topics(text)
+    ]
+
+
+def get_topic_scores(text: str) -> Dict[str, float]:
+    """
+    Convenience helper returning:
+        {"Topic": confidence, ...}
+    """
+    return {
+        item["topic"]: item["confidence"]
+        for item in identify_topics(text)
+    }
+
+
+# ============================================================
+# CLI TEST
+# ============================================================
+
+if __name__ == "__main__":
+    test_texts = [
+        (
+            "AI test",
+            """
+            Artificial intelligence and machine learning are changing
+            data science. We use Python, neural networks and computer
+            vision to build multimodal AI systems.
+            """,
+        ),
+        (
+            "Film interview test",
+            """
+            Fawad, I want to ask you about the film and the screenings
+            in Lahore and Islamabad. What was the feedback? Everyone
+            loved the movie and people talked about their reactions.
+            """,
+        ),
+        (
+            "Healthcare test",
+            """
+            The doctor discussed patients, hospital treatment,
+            diagnosis and healthcare services.
+            """,
+        ),
+        (
+            "Sports test",
+            """
+            The cricket team won the match after a great performance
+            by the players.
+            """,
+        ),
+        (
+            "Education test",
+            """
+            Students at the university are learning Python and
+            preparing for their exams.
+            """,
+        ),
+    ]
+
+    print("=" * 70)
+    print("TOPIC DETECTOR TEST")
+    print("=" * 70)
+
+    for name, text in test_texts:
+        print(f"\n{name}")
+        print("-" * 70)
+        print(identify_topics(text))

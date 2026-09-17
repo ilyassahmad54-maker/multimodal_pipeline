@@ -1,0 +1,14 @@
+project:
+  name: multimodal_video_intelligence
+  version: "0.1.0"
+
+ingestion:
+  frame_sample_fps: 1.0
+  audio_sample_rate: 16000
+  audio_channels: 1
+  image_format: jpg
+  jpeg_quality: 90
+
+paths:
+  raw_dir: data/raw
+  processed_dir: data/processed

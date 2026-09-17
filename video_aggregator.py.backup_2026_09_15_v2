@@ -1,0 +1,880 @@
+import json
+import re
+import sys
+from pathlib import Path
+from collections import Counter, defaultdict
+
+
+# ============================================================
+# CONFIGURATION
+# ============================================================
+
+MAX_TRANSCRIPT_WORDS = 5000
+MAX_SUMMARY_SENTENCES = 6
+
+
+# ============================================================
+# BASIC HELPERS
+# ============================================================
+
+def load_json(path):
+    with open(path, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def save_json(path, data):
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+
+
+def normalize_whitespace(text):
+    return re.sub(r"\s+", " ", str(text or "")).strip()
+
+
+def normalize_token(token):
+    token = token.lower().strip()
+    token = re.sub(r"^[^\w\u0600-\u06FF\u0900-\u097F]+", "", token)
+    token = re.sub(r"[^\w\u0600-\u06FF\u0900-\u097F]+$", "", token)
+    return token
+
+
+# ============================================================
+# WHISPER TRANSCRIPT
+# ============================================================
+
+def find_whisper_json(events_path):
+    """
+    events_path:
+        data/processed/<video_id>/events.json
+
+    Whisper:
+        data/processed/<video_id>/whisper.json
+    """
+    events_path = Path(events_path)
+    whisper_path = events_path.parent / "whisper.json"
+
+    if whisper_path.exists():
+        return whisper_path
+
+    return None
+
+
+def extract_whisper_segments(whisper_data):
+    """
+    Supports the formats currently produced by whisper_worker.py.
+    """
+    segments = whisper_data.get("segments", [])
+
+    if isinstance(segments, list):
+        return segments
+
+    if isinstance(segments, dict):
+        return list(segments.values())
+
+    return []
+
+
+def clean_segment_text(text):
+    text = normalize_whitespace(text)
+
+    # Normalize common technical Whisper artifacts.
+    replacements = {
+        "multi -model": "multimodal",
+        "multi - model": "multimodal",
+        "multi model": "multimodal",
+    }
+
+    for old, new in replacements.items():
+        text = re.sub(
+            re.escape(old),
+            new,
+            text,
+            flags=re.IGNORECASE,
+        )
+
+    return text
+
+
+def remove_obvious_word_duplicates(text):
+    """
+    Conservative ASR cleanup.
+
+    Removes:
+        "in in Lahore" -> "in Lahore"
+        "almost almost" -> "almost"
+
+    Does NOT remove meaningful repetitions separated by punctuation:
+        "what a film, what a film"
+        "unanimously. Unanimously."
+    """
+
+    words = text.split()
+
+    if len(words) < 2:
+        return text
+
+    cleaned = []
+    i = 0
+
+    while i < len(words):
+        current = words[i]
+
+        if i + 1 < len(words):
+            a = normalize_token(current)
+            b = normalize_token(words[i + 1])
+
+            if (
+                a
+                and b
+                and a == b
+                and not re.search(r"[.!?,;:!?]$", current)
+            ):
+                cleaned.append(current)
+                i += 2
+                continue
+
+        cleaned.append(current)
+        i += 1
+
+    return normalize_whitespace(" ".join(cleaned))
+
+
+def clean_transcript(text):
+    text = clean_segment_text(text)
+    text = remove_obvious_word_duplicates(text)
+    return text
+
+
+def build_canonical_transcript(whisper_data):
+    """
+    Build the video transcript directly from Whisper segments.
+
+    This deliberately avoids concatenating 5-second event speech,
+    because event windows can overlap the same Whisper words.
+    """
+
+    segments = extract_whisper_segments(whisper_data)
+
+    if not segments:
+        fallback = whisper_data.get("text", "")
+        return clean_transcript(fallback), []
+
+    ordered = []
+
+    for segment in segments:
+        if not isinstance(segment, dict):
+            continue
+
+        text = segment.get("text", "")
+        text = clean_transcript(text)
+
+        if not text:
+            continue
+
+        start = segment.get(
+            "start",
+            segment.get("start_time", 0.0),
+        )
+
+        end = segment.get(
+            "end",
+            segment.get("end_time", start),
+        )
+
+        try:
+            start = float(start)
+        except (TypeError, ValueError):
+            start = 0.0
+
+        try:
+            end = float(end)
+        except (TypeError, ValueError):
+            end = start
+
+        ordered.append(
+            {
+                "start": start,
+                "end": end,
+                "text": text,
+            }
+        )
+
+    ordered.sort(key=lambda x: (x["start"], x["end"]))
+
+    transcript_parts = [item["text"] for item in ordered]
+
+    transcript = normalize_whitespace(
+        " ".join(transcript_parts)
+    )
+
+    # Final conservative cleanup across segment boundaries.
+    transcript = remove_cross_segment_duplicates(
+        transcript
+    )
+
+    return transcript, ordered
+
+
+def remove_cross_segment_duplicates(text):
+    """
+    Handles cases where adjacent Whisper segments introduce
+    a repeated boundary word.
+
+    Example:
+        "... in"
+        "in Lahore..."
+
+    becomes:
+        "... in Lahore..."
+    """
+
+    words = text.split()
+
+    if len(words) < 2:
+        return text
+
+    output = []
+
+    for word in words:
+        if output:
+            previous = output[-1]
+
+            # Do not collapse punctuation-separated repetitions.
+            if re.search(r"[.!?,;:!?]$", previous):
+                output.append(word)
+                continue
+
+            if normalize_token(previous) == normalize_token(word):
+                continue
+
+        output.append(word)
+
+    return normalize_whitespace(" ".join(output))
+
+
+# ============================================================
+# SENTENCE PROCESSING
+# ============================================================
+
+def split_sentences(text):
+    text = normalize_whitespace(text)
+
+    if not text:
+        return []
+
+    # Split on strong sentence boundaries.
+    parts = re.split(
+        r"(?<=[.!?])\s+",
+        text,
+    )
+
+    return [
+        normalize_whitespace(part)
+        for part in parts
+        if normalize_whitespace(part)
+    ]
+
+
+def sentence_information_score(sentence):
+    """
+    Lightweight extractive scoring.
+
+    This is intentionally deterministic and does not require
+    another heavy generative model.
+    """
+
+    words = sentence.split()
+
+    if not words:
+        return 0.0
+
+    lower = sentence.lower()
+
+    score = 0.0
+
+    # Prefer substantive sentences.
+    score += min(len(words), 25) * 0.04
+
+    # Interview/content signals.
+    important_terms = [
+        "film",
+        "feedback",
+        "audience",
+        "people",
+        "reaction",
+        "role",
+        "character",
+        "career",
+        "sensitive",
+        "team",
+        "trust",
+        "opinion",
+        "story",
+        "family",
+        "love",
+        "loved",
+        "intimate",
+        "comfortable",
+        "uncomfortable",
+        "used to",
+        "welcoming",
+        "screening",
+        "lahore",
+        "islamabad",
+    ]
+
+    for term in important_terms:
+        if term in lower:
+            score += 0.35
+
+    # Avoid extremely short conversational fragments.
+    if len(words) <= 3:
+        score -= 0.6
+
+    # Avoid obvious ASR fragments.
+    fragment_starts = (
+        "and ",
+        "that ",
+        "there was ",
+        "there is ",
+        "so that ",
+        "when ",
+        "to their ",
+    )
+
+    if lower.startswith(fragment_starts):
+        score -= 0.15
+
+    return score
+
+
+def build_content_summary(transcript):
+    """
+    Produce a genuine content-oriented extractive summary.
+
+    The summary is based on the complete canonical transcript,
+    not on individual 5-second events.
+    """
+
+    sentences = split_sentences(transcript)
+
+    if not sentences:
+        return ""
+
+    if len(sentences) <= MAX_SUMMARY_SENTENCES:
+        return " ".join(sentences)
+
+    scored = []
+
+    for index, sentence in enumerate(sentences):
+        score = sentence_information_score(sentence)
+
+        # Mild preference for early context.
+        if index < 2:
+            score += 0.20
+
+        scored.append(
+            {
+                "index": index,
+                "sentence": sentence,
+                "score": score,
+            }
+        )
+
+    selected = sorted(
+        scored,
+        key=lambda x: x["score"],
+        reverse=True,
+    )[:MAX_SUMMARY_SENTENCES]
+
+    # Restore chronological order.
+    selected.sort(key=lambda x: x["index"])
+
+    return normalize_whitespace(
+        " ".join(item["sentence"] for item in selected)
+    )
+
+
+# ============================================================
+# EVENT-LEVEL INFORMATION
+# ============================================================
+
+def extract_event_topics(events):
+    topic_data = defaultdict(list)
+
+    for event in events:
+        topics = event.get("topics", [])
+
+        if not isinstance(topics, list):
+            continue
+
+        seen = set()
+
+        for item in topics:
+            if not isinstance(item, dict):
+                continue
+
+            topic = item.get("topic")
+            confidence = item.get("confidence", 0.0)
+
+            if not topic or topic in seen:
+                continue
+
+            seen.add(topic)
+
+            try:
+                confidence = float(confidence)
+            except (TypeError, ValueError):
+                confidence = 0.0
+
+            topic_data[topic].append(confidence)
+
+    result = []
+
+    for topic, confidences in topic_data.items():
+        result.append(
+            {
+                "topic": topic,
+                "event_count": len(confidences),
+                "average_confidence": round(
+                    sum(confidences) / len(confidences),
+                    3,
+                ),
+            }
+        )
+
+    result.sort(
+        key=lambda x: (
+            x["event_count"],
+            x["average_confidence"],
+        ),
+        reverse=True,
+    )
+
+    return result
+
+
+def extract_sentiment(events):
+    counter = Counter()
+
+    for event in events:
+        sentiment = event.get("sentiment", {})
+
+        if not isinstance(sentiment, dict):
+            continue
+
+        label = sentiment.get("label")
+
+        if label:
+            counter[label] += 1
+
+    total = sum(counter.values())
+
+    distribution = []
+
+    for label, count in counter.most_common():
+        percentage = (
+            (count / total) * 100
+            if total
+            else 0.0
+        )
+
+        distribution.append(
+            {
+                "label": label,
+                "count": count,
+                "percentage": round(percentage, 2),
+            }
+        )
+
+    overall = (
+        counter.most_common(1)[0][0]
+        if counter
+        else "unknown"
+    )
+
+    return overall, distribution
+
+
+def extract_people(events):
+    identities = Counter()
+    confidences = []
+
+    for event in events:
+        vision = event.get("vision", {})
+
+        if not isinstance(vision, dict):
+            continue
+
+        faces = vision.get("faces", [])
+
+        if not isinstance(faces, list):
+            continue
+
+        for face in faces:
+            if not isinstance(face, dict):
+                continue
+
+            identity = face.get("identity")
+
+            if identity:
+                identities[identity] += 1
+
+            confidence = face.get("confidence")
+
+            if confidence is not None:
+                try:
+                    confidences.append(float(confidence))
+                except (TypeError, ValueError):
+                    pass
+
+    average_confidence = (
+        sum(confidences) / len(confidences)
+        if confidences
+        else 0.0
+    )
+
+    return identities, average_confidence
+
+
+def extract_fusion(events):
+    confidences = []
+    modalities = Counter()
+
+    for event in events:
+        fusion = event.get("fusion", {})
+
+        if not isinstance(fusion, dict):
+            continue
+
+        confidence = fusion.get("confidence")
+
+        if confidence is not None:
+            try:
+                confidences.append(float(confidence))
+            except (TypeError, ValueError):
+                pass
+
+        dominant = fusion.get("dominant_modality")
+
+        if dominant:
+            modalities[dominant] += 1
+
+    average_confidence = (
+        sum(confidences) / len(confidences)
+        if confidences
+        else 0.0
+    )
+
+    dominant = (
+        modalities.most_common(1)[0][0]
+        if modalities
+        else "unknown"
+    )
+
+    return average_confidence, dominant
+
+
+# ============================================================
+# MAIN AGGREGATION
+# ============================================================
+
+def aggregate_video(events_path):
+    events_path = Path(events_path)
+
+    events = load_json(events_path)
+
+    if not isinstance(events, list):
+        raise ValueError(
+            "events.json must contain a list of events."
+        )
+
+    video_id = events_path.parent.name
+
+    # --------------------------------------------------------
+    # Canonical Whisper transcript
+    # --------------------------------------------------------
+
+    whisper_path = find_whisper_json(events_path)
+
+    whisper_data = {}
+    transcript = ""
+    whisper_segments = []
+
+    if whisper_path:
+        whisper_data = load_json(whisper_path)
+
+        transcript, whisper_segments = (
+            build_canonical_transcript(whisper_data)
+        )
+
+    # Fallback only if Whisper JSON does not exist.
+    if not transcript:
+        fallback_parts = []
+
+        for event in events:
+            speech = event.get("speech", {})
+
+            if isinstance(speech, dict):
+                text = speech.get("text", "")
+
+                if text:
+                    fallback_parts.append(
+                        normalize_whitespace(text)
+                    )
+
+        transcript = remove_cross_segment_duplicates(
+            " ".join(fallback_parts)
+        )
+
+    # --------------------------------------------------------
+    # Duration
+    # --------------------------------------------------------
+
+    duration = 0.0
+
+    if events:
+        try:
+            duration = max(
+                float(
+                    event.get(
+                        "end_time",
+                        event.get("end", 0.0),
+                    )
+                )
+                for event in events
+            )
+        except (TypeError, ValueError):
+            duration = 0.0
+
+    # --------------------------------------------------------
+    # People
+    # --------------------------------------------------------
+
+    identities, average_face_confidence = (
+        extract_people(events)
+    )
+
+    # --------------------------------------------------------
+    # Sentiment
+    # --------------------------------------------------------
+
+    overall_sentiment, sentiment_distribution = (
+        extract_sentiment(events)
+    )
+
+    # --------------------------------------------------------
+    # Topics
+    # --------------------------------------------------------
+
+    topic_summary = extract_event_topics(events)
+
+    # --------------------------------------------------------
+    # Fusion
+    # --------------------------------------------------------
+
+    average_fusion_confidence, dominant_modality = (
+        extract_fusion(events)
+    )
+
+    # --------------------------------------------------------
+    # Content summary
+    # --------------------------------------------------------
+
+    content_summary = build_content_summary(
+        transcript
+    )
+
+    # --------------------------------------------------------
+    # Word count
+    # --------------------------------------------------------
+
+    words = transcript.split()
+
+    if len(words) > MAX_TRANSCRIPT_WORDS:
+        words = words[:MAX_TRANSCRIPT_WORDS]
+
+    word_count = len(words)
+
+    # --------------------------------------------------------
+    # Output
+    # --------------------------------------------------------
+
+    output = {
+        "video_id": video_id,
+        "duration_seconds": round(duration, 3),
+        "event_count": len(events),
+
+        "people": {
+            "unique_identities": len(identities),
+            "identity_event_counts": dict(
+                identities.most_common()
+            ),
+            "average_face_confidence": round(
+                average_face_confidence,
+                3,
+            ),
+        },
+
+        "transcript": {
+            "source": (
+                "whisper.json"
+                if whisper_path
+                else "events.json"
+            ),
+            "language": whisper_data.get("language")
+            if whisper_data
+            else None,
+            "language_probability": whisper_data.get(
+                "language_probability"
+            )
+            if whisper_data
+            else None,
+            "segment_count": len(whisper_segments),
+            "word_count": word_count,
+            "text": transcript,
+        },
+
+        "sentiment": {
+            "overall": overall_sentiment,
+            "distribution": sentiment_distribution,
+        },
+
+        "topics": topic_summary,
+
+        "fusion": {
+            "average_confidence": round(
+                average_fusion_confidence,
+                3,
+            ),
+            "dominant_modality": dominant_modality,
+        },
+
+        "summary": {
+            "type": "content_based_extractive",
+            "text": content_summary,
+        },
+
+        # Backward-compatible top-level summary text.
+        "video_summary": content_summary,
+    }
+
+    output_path = events_path.parent / "video_summary.json"
+
+    save_json(output_path, output)
+
+    # --------------------------------------------------------
+    # Console output
+    # --------------------------------------------------------
+
+    print()
+    print("=" * 70)
+    print("VIDEO-LEVEL MULTIMODAL INTELLIGENCE")
+    print("=" * 70)
+    print(f"Video ID: {video_id}")
+    print(f"Duration: {duration:.3f}s")
+    print(f"Events: {len(events)}")
+
+    print()
+    print("-" * 70)
+    print("PEOPLE")
+    print("-" * 70)
+    print(f"Unique identities: {len(identities)}")
+
+    for identity, count in identities.most_common():
+        print(f"  {identity}: {count} events")
+
+    print(
+        f"Average face confidence: "
+        f"{average_face_confidence:.3f}"
+    )
+
+    print()
+    print("-" * 70)
+    print("CANONICAL WHISPER TRANSCRIPT")
+    print("-" * 70)
+
+    print(f"Source: {'whisper.json' if whisper_path else 'events.json'}")
+    print(f"Whisper segments: {len(whisper_segments)}")
+    print(f"Words: {word_count}")
+
+    preview = transcript[:2500]
+
+    print(preview)
+
+    if len(transcript) > 2500:
+        print("...")
+
+    print()
+    print("-" * 70)
+    print("SENTIMENT")
+    print("-" * 70)
+    print(f"Overall sentiment: {overall_sentiment}")
+
+    for item in sentiment_distribution:
+        print(
+            f"  {item['label']:<12} "
+            f"{item['count']:>3} "
+            f"({item['percentage']:.2f}%)"
+        )
+
+    print()
+    print("-" * 70)
+    print("TOPICS")
+    print("-" * 70)
+
+    for item in topic_summary:
+        print(
+            f"  {item['topic']:<38} "
+            f"{item['event_count']:>2} events | "
+            f"confidence={item['average_confidence']:.3f}"
+        )
+
+    print()
+    print("-" * 70)
+    print("FUSION")
+    print("-" * 70)
+    print(
+        f"Average confidence: "
+        f"{average_fusion_confidence:.3f}"
+    )
+    print(
+        f"Dominant modality: "
+        f"{dominant_modality}"
+    )
+
+    print()
+    print("-" * 70)
+    print("CONTENT-BASED VIDEO SUMMARY")
+    print("-" * 70)
+    print(content_summary)
+
+    print()
+    print("=" * 70)
+    print()
+    print(f"Output: {output_path}")
+
+    return output
+
+
+# ============================================================
+# CLI
+# ============================================================
+
+if __name__ == "__main__":
+
+    if len(sys.argv) != 2:
+        print(
+            "Usage:\n"
+            "  python video_aggregator.py "
+            "<events.json>"
+        )
+        sys.exit(1)
+
+    events_path = sys.argv[1]
+
+    if not Path(events_path).exists():
+        print(f"ERROR: File not found: {events_path}")
+        sys.exit(1)
+
+    aggregate_video(events_path)

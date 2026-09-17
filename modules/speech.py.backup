@@ -1,0 +1,385 @@
+from schemas import SpeechResult, WordTimestamp
+
+
+# ============================================================
+# WHISPER JSON LOADER
+# ============================================================
+
+def load_whisper_json(path):
+    """
+    Load Whisper transcription JSON.
+
+    Supports:
+        1. Current format:
+           {
+               "language": "en",
+               "language_probability": 0.9,
+               "segments": [...]
+           }
+
+        2. Legacy format:
+           [...]
+    
+    Returns:
+        List[SpeechResult]
+    """
+
+    import json
+
+    with open(path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+
+    # --------------------------------------------------------
+    # HANDLE CURRENT WHISPER FORMAT
+    # --------------------------------------------------------
+
+    if isinstance(data, dict):
+        segments = data.get("segments", [])
+
+    # --------------------------------------------------------
+    # HANDLE LEGACY FORMAT
+    # --------------------------------------------------------
+
+    elif isinstance(data, list):
+        segments = data
+
+    else:
+        raise ValueError(
+            f"Unsupported Whisper JSON format in: {path}"
+        )
+
+    results = []
+
+    # --------------------------------------------------------
+    # PROCESS SEGMENTS
+    # --------------------------------------------------------
+
+    for segment in segments:
+
+        text = segment.get("text", "").strip()
+
+        if not text:
+            continue
+
+        start_time = float(
+            segment.get("start_time", segment.get("start", 0.0))
+        )
+
+        end_time = float(
+            segment.get("end_time", segment.get("end", 0.0))
+        )
+
+        words = []
+
+        # ----------------------------------------------------
+        # WORD-LEVEL TIMESTAMPS
+        # ----------------------------------------------------
+
+        for word in segment.get("words", []):
+
+            word_text = word.get("word", "").strip()
+
+            if not word_text:
+                continue
+
+            word_start = float(
+                word.get(
+                    "start_time",
+                    word.get("start", 0.0)
+                )
+            )
+
+            word_end = float(
+                word.get(
+                    "end_time",
+                    word.get("end", 0.0)
+                )
+            )
+
+            words.append(
+                WordTimestamp(
+                    word=word_text,
+                    start_time=word_start,
+                    end_time=word_end,
+                )
+            )
+
+        # ----------------------------------------------------
+        # CREATE SPEECH RESULT
+        # ----------------------------------------------------
+
+        results.append(
+            SpeechResult(
+                text=text,
+                start_time=start_time,
+                end_time=end_time,
+                words=words,
+            )
+        )
+
+    total_words = sum(
+        len(segment.words)
+        for segment in results
+    )
+
+    print(
+        f"[WHISPER] Loaded "
+        f"{len(results)} segments and "
+        f"{total_words} word timestamps from JSON",
+        flush=True,
+    )
+
+    return results
+
+
+# ============================================================
+# WORD OVERLAP
+# ============================================================
+
+def _word_overlaps_interval(
+    word,
+    start_time,
+    end_time,
+):
+    """
+    Determine whether a word overlaps a temporal interval.
+
+    Example:
+
+        Word: 4.8s - 5.3s
+        Event: 5.0s - 10.0s
+
+    The word overlaps the event and therefore belongs
+    to the event.
+    """
+
+    return (
+        word.end_time > start_time
+        and
+        word.start_time < end_time
+    )
+
+
+# ============================================================
+# GET SPEECH FOR INTERVAL
+# ============================================================
+
+def get_speech_for_interval(
+    speech_segments,
+    start_time,
+    end_time,
+):
+    """
+    Return speech that belongs to a specific temporal event.
+
+    Unlike the old implementation, this function performs
+    WORD-LEVEL temporal alignment.
+
+    This prevents the same Whisper segment from being copied
+    into multiple adjacent events.
+
+    Args:
+        speech_segments:
+            List[SpeechResult]
+
+        start_time:
+            Event start time.
+
+        end_time:
+            Event end time.
+
+    Returns:
+        SpeechResult or None
+    """
+
+    overlapping_words = []
+
+    # --------------------------------------------------------
+    # FIND ALL WORDS THAT OVERLAP EVENT
+    # --------------------------------------------------------
+
+    for segment in speech_segments:
+
+        # Fast segment-level rejection.
+        if segment.end_time <= start_time:
+            continue
+
+        if segment.start_time >= end_time:
+            continue
+
+        # ----------------------------------------------------
+        # WORD-LEVEL ALIGNMENT
+        # ----------------------------------------------------
+
+        for word in segment.words:
+
+            if _word_overlaps_interval(
+                word,
+                start_time,
+                end_time,
+            ):
+                overlapping_words.append(word)
+
+    # --------------------------------------------------------
+    # NO SPEECH
+    # --------------------------------------------------------
+
+    if not overlapping_words:
+        return None
+
+    # --------------------------------------------------------
+    # SORT WORDS TEMPORALLY
+    # --------------------------------------------------------
+
+    overlapping_words.sort(
+        key=lambda word: word.start_time
+    )
+
+    # --------------------------------------------------------
+    # REBUILD TEXT
+    # --------------------------------------------------------
+
+    text = _rebuild_text(
+        overlapping_words
+    )
+
+    # --------------------------------------------------------
+    # ACTUAL SPEECH BOUNDARIES
+    # --------------------------------------------------------
+
+    speech_start = max(
+        start_time,
+        overlapping_words[0].start_time
+    )
+
+    speech_end = min(
+        end_time,
+        overlapping_words[-1].end_time
+    )
+
+    # --------------------------------------------------------
+    # RETURN EVENT SPEECH
+    # --------------------------------------------------------
+
+    return SpeechResult(
+        text=text,
+        start_time=speech_start,
+        end_time=speech_end,
+        words=overlapping_words,
+    )
+
+
+# ============================================================
+# TEXT RECONSTRUCTION
+# ============================================================
+
+def _rebuild_text(words):
+    """
+    Reconstruct natural text from Whisper word timestamps.
+
+    Whisper's word strings may already contain punctuation,
+    so simple whitespace joining is used first, followed by
+    lightweight punctuation cleanup.
+    """
+
+    if not words:
+        return ""
+
+    text = " ".join(
+        word.word.strip()
+        for word in words
+        if word.word.strip()
+    )
+
+    # --------------------------------------------------------
+    # CLEAN SPACING BEFORE PUNCTUATION
+    # --------------------------------------------------------
+
+    replacements = {
+        " ,": ",",
+        " .": ".",
+        " !": "!",
+        " ?": "?",
+        " ;": ";",
+        " :": ":",
+        " )": ")",
+        "( ": "(",
+    }
+
+    for old, new in replacements.items():
+        text = text.replace(old, new)
+
+    return text.strip()
+
+
+# ============================================================
+# GET SPEECH TEXT
+# ============================================================
+
+def get_speech_text_for_interval(
+    speech_segments,
+    start_time,
+    end_time,
+):
+    """
+    Convenience function.
+
+    Returns only the aligned speech text.
+    """
+
+    speech = get_speech_for_interval(
+        speech_segments,
+        start_time,
+        end_time,
+    )
+
+    if speech is None:
+        return ""
+
+    return speech.text
+
+
+# ============================================================
+# GET ALL WORDS FOR INTERVAL
+# ============================================================
+
+def get_words_for_interval(
+    speech_segments,
+    start_time,
+    end_time,
+):
+    """
+    Return all Whisper words overlapping the event.
+
+    Useful for:
+        - subtitles
+        - temporal visualization
+        - speaker analysis
+        - multimodal synchronization
+        - future dashboard components
+    """
+
+    words = []
+
+    for segment in speech_segments:
+
+        if segment.end_time <= start_time:
+            continue
+
+        if segment.start_time >= end_time:
+            continue
+
+        for word in segment.words:
+
+            if _word_overlaps_interval(
+                word,
+                start_time,
+                end_time,
+            ):
+                words.append(word)
+
+    words.sort(
+        key=lambda word: word.start_time
+    )
+
+    return words

@@ -1,0 +1,174 @@
+from dataclasses import dataclass, field
+from typing import List, Optional
+
+
+# ============================================================
+# FACE RESULT
+# ============================================================
+
+@dataclass
+class FaceResult:
+    """
+    Face detection / recognition result.
+
+    person_id:
+        Identity assigned by the face recognition system.
+
+    confidence:
+        Face detection confidence in [0, 1].
+    """
+
+    person_id: str
+    confidence: float
+
+
+# ============================================================
+# WORD TIMESTAMP
+# ============================================================
+
+@dataclass
+class WordTimestamp:
+    """
+    Timestamp information for one spoken word.
+    """
+
+    word: str
+    start_time: float
+    end_time: float
+
+
+# ============================================================
+# SPEECH RESULT
+# ============================================================
+
+@dataclass
+class SpeechResult:
+    """
+    Temporally aligned speech result.
+    """
+
+    text: str
+    start_time: float
+    end_time: float
+
+    words: List[WordTimestamp] = field(
+        default_factory=list
+    )
+
+
+# ============================================================
+# SENTIMENT RESULT
+# ============================================================
+
+@dataclass
+class SentimentResult:
+    """
+    Sentiment classification result.
+    """
+
+    label: str
+    confidence: float
+
+
+# ============================================================
+# TOPIC RESULT
+# ============================================================
+
+@dataclass
+class TopicResult:
+    """
+    Topic classification result.
+    """
+
+    topic: str
+    confidence: float
+
+
+# ============================================================
+# SUMMARY RESULT
+# ============================================================
+
+@dataclass
+class SummaryResult:
+    """
+    Extractive / generated summary.
+    """
+
+    text: str
+
+
+# ============================================================
+# MODALITY STATUS
+# ============================================================
+
+@dataclass
+class ModalityStatus:
+    """
+    Indicates which modalities produced usable output.
+    """
+
+    vision: bool = False
+    speech: bool = False
+    sentiment: bool = False
+    topics: bool = False
+    summary: bool = False
+
+
+# ============================================================
+# MULTIMODAL FUSION RESULT
+# ============================================================
+
+@dataclass
+class FusionResult:
+    """
+    Result of multimodal evidence fusion.
+    """
+
+    fusion_confidence: float
+
+    dominant_modality: str
+
+    interpretation: str
+
+
+# ============================================================
+# MULTIMODAL EVENT
+# ============================================================
+
+@dataclass
+class MultimodalEvent:
+    """
+    Complete multimodal event.
+
+    Each event represents a temporal segment of the video.
+    """
+
+    event_id: int
+
+    video_id: str
+
+    timestamp: float = 0.0
+
+    start_time: float = 0.0
+
+    end_time: float = 0.0
+
+    faces: List[FaceResult] = field(
+        default_factory=list
+    )
+
+    speech: Optional[SpeechResult] = None
+
+    sentiment: Optional[SentimentResult] = None
+
+    topics: List[TopicResult] = field(
+        default_factory=list
+    )
+
+    summary: Optional[SummaryResult] = None
+
+    modalities: ModalityStatus = field(
+        default_factory=ModalityStatus
+    )
+
+    fusion: Optional[FusionResult] = None

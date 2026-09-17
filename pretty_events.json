@@ -1,0 +1,1280 @@
+[
+    {
+        "video_id": "IMG_3714",
+        "timestamp": 0.0,
+        "start_time": 0.0,
+        "end_time": 5.0,
+        "faces": [
+            {
+                "person_id": "Person_001",
+                "confidence": 0.8403757810592651
+            }
+        ],
+        "speech": {
+            "text": "Hello everyone, hope you are doing well. This is Zulja Al -Sahmed. I",
+            "start_time": 0.0,
+            "end_time": 5.0,
+            "words": [
+                {
+                    "word": "Hello",
+                    "start_time": 0.0,
+                    "end_time": 0.38
+                },
+                {
+                    "word": "everyone,",
+                    "start_time": 0.38,
+                    "end_time": 0.72
+                },
+                {
+                    "word": "hope",
+                    "start_time": 1.24,
+                    "end_time": 1.44
+                },
+                {
+                    "word": "you",
+                    "start_time": 1.44,
+                    "end_time": 1.7
+                },
+                {
+                    "word": "are",
+                    "start_time": 1.7,
+                    "end_time": 1.8
+                },
+                {
+                    "word": "doing",
+                    "start_time": 1.8,
+                    "end_time": 2.02
+                },
+                {
+                    "word": "well.",
+                    "start_time": 2.02,
+                    "end_time": 2.4
+                },
+                {
+                    "word": "This",
+                    "start_time": 2.9,
+                    "end_time": 3.06
+                },
+                {
+                    "word": "is",
+                    "start_time": 3.06,
+                    "end_time": 3.2
+                },
+                {
+                    "word": "Zulja",
+                    "start_time": 3.2,
+                    "end_time": 3.5
+                },
+                {
+                    "word": "Al",
+                    "start_time": 3.5,
+                    "end_time": 3.66
+                },
+                {
+                    "word": "-Sahmed.",
+                    "start_time": 3.66,
+                    "end_time": 3.88
+                },
+                {
+                    "word": "I",
+                    "start_time": 4.48,
+                    "end_time": 5.0
+                }
+            ]
+        },
+        "sentiment": {
+            "label": "neutral",
+            "confidence": 0.85
+        },
+        "topics": [],
+        "summary": {
+            "text": "Hello everyone, hope you are doing well."
+        },
+        "modalities": {
+            "vision": true,
+            "speech": true,
+            "sentiment": true,
+            "topics": false,
+            "summary": true
+        },
+        "fusion": {
+            "fusion_confidence": 0.9226,
+            "dominant_modality": "speech",
+            "interpretation": "One face is present. Speech: \"Hello everyone, hope you are doing well. This is Zulja Al -Sahmed. I\" Sentiment: neutral (0.85 confidence). Summary: Hello everyone, hope you are doing well."
+        }
+    },
+    {
+        "video_id": "IMG_3714",
+        "timestamp": 5.0,
+        "start_time": 5.0,
+        "end_time": 10.0,
+        "faces": [
+            {
+                "person_id": "Person_001",
+                "confidence": 0.8495537042617798
+            }
+        ],
+        "speech": {
+            "text": "I am currently working as a data analyst and machine learning engineer in",
+            "start_time": 5.0,
+            "end_time": 10.0,
+            "words": [
+                {
+                    "word": "I",
+                    "start_time": 5.0,
+                    "end_time": 5.06
+                },
+                {
+                    "word": "am",
+                    "start_time": 5.06,
+                    "end_time": 5.2
+                },
+                {
+                    "word": "currently",
+                    "start_time": 5.2,
+                    "end_time": 5.64
+                },
+                {
+                    "word": "working",
+                    "start_time": 5.64,
+                    "end_time": 6.02
+                },
+                {
+                    "word": "as",
+                    "start_time": 6.02,
+                    "end_time": 6.38
+                },
+                {
+                    "word": "a",
+                    "start_time": 6.38,
+                    "end_time": 6.48
+                },
+                {
+                    "word": "data",
+                    "start_time": 6.48,
+                    "end_time": 6.76
+                },
+                {
+                    "word": "analyst",
+                    "start_time": 6.76,
+                    "end_time": 7.22
+                },
+                {
+                    "word": "and",
+                    "start_time": 7.22,
+                    "end_time": 7.92
+                },
+                {
+                    "word": "machine",
+                    "start_time": 7.92,
+                    "end_time": 8.34
+                },
+                {
+                    "word": "learning",
+                    "start_time": 8.34,
+                    "end_time": 8.66
+                },
+                {
+                    "word": "engineer",
+                    "start_time": 8.66,
+                    "end_time": 9.22
+                },
+                {
+                    "word": "in",
+                    "start_time": 9.22,
+                    "end_time": 10.0
+                }
+            ]
+        },
+        "sentiment": {
+            "label": "neutral",
+            "confidence": 0.85
+        },
+        "topics": [
+            {
+                "topic": "Data Science",
+                "confidence": 0.8
+            },
+            {
+                "topic": "Machine Learning",
+                "confidence": 0.7
+            }
+        ],
+        "summary": {
+            "text": "I am currently working as a data analyst and machine learning engineer in"
+        },
+        "modalities": {
+            "vision": true,
+            "speech": true,
+            "sentiment": true,
+            "topics": true,
+            "summary": true
+        },
+        "fusion": {
+            "fusion_confidence": 0.8999,
+            "dominant_modality": "speech",
+            "interpretation": "One face is present. Speech: \"I am currently working as a data analyst and machine learning engineer in\" Sentiment: neutral (0.85 confidence). Topics: Data Science, Machine Learning. Summary: I am currently working as a data analyst and machine learning engineer in"
+        }
+    },
+    {
+        "video_id": "IMG_3714",
+        "timestamp": 10.0,
+        "start_time": 10.0,
+        "end_time": 15.0,
+        "faces": [
+            {
+                "person_id": "Person_001",
+                "confidence": 0.8056716322898865
+            }
+        ],
+        "speech": {
+            "text": "in the National Center for Artificial Intelligence. Thank you for your time and for your",
+            "start_time": 10.0,
+            "end_time": 15.0,
+            "words": [
+                {
+                    "word": "in",
+                    "start_time": 10.0,
+                    "end_time": 10.04
+                },
+                {
+                    "word": "the",
+                    "start_time": 10.04,
+                    "end_time": 10.18
+                },
+                {
+                    "word": "National",
+                    "start_time": 10.18,
+                    "end_time": 10.42
+                },
+                {
+                    "word": "Center",
+                    "start_time": 10.42,
+                    "end_time": 10.62
+                },
+                {
+                    "word": "for",
+                    "start_time": 10.62,
+                    "end_time": 10.94
+                },
+                {
+                    "word": "Artificial",
+                    "start_time": 10.94,
+                    "end_time": 11.44
+                },
+                {
+                    "word": "Intelligence.",
+                    "start_time": 11.44,
+                    "end_time": 11.88
+                },
+                {
+                    "word": "Thank",
+                    "start_time": 12.82,
+                    "end_time": 13.36
+                },
+                {
+                    "word": "you",
+                    "start_time": 13.36,
+                    "end_time": 13.54
+                },
+                {
+                    "word": "for",
+                    "start_time": 13.54,
+                    "end_time": 13.72
+                },
+                {
+                    "word": "your",
+                    "start_time": 13.72,
+                    "end_time": 13.84
+                },
+                {
+                    "word": "time",
+                    "start_time": 13.84,
+                    "end_time": 14.2
+                },
+                {
+                    "word": "and",
+                    "start_time": 14.2,
+                    "end_time": 14.64
+                },
+                {
+                    "word": "for",
+                    "start_time": 14.64,
+                    "end_time": 14.94
+                },
+                {
+                    "word": "your",
+                    "start_time": 14.94,
+                    "end_time": 15.0
+                }
+            ]
+        },
+        "sentiment": {
+            "label": "positive",
+            "confidence": 0.9997507929801941
+        },
+        "topics": [
+            {
+                "topic": "Artificial Intelligence",
+                "confidence": 0.7
+            }
+        ],
+        "summary": {
+            "text": "in the National Center for Artificial Intelligence."
+        },
+        "modalities": {
+            "vision": true,
+            "speech": true,
+            "sentiment": true,
+            "topics": true,
+            "summary": true
+        },
+        "fusion": {
+            "fusion_confidence": 0.9011,
+            "dominant_modality": "speech",
+            "interpretation": "One face is present. Speech: \"in the National Center for Artificial Intelligence. Thank you for your time and for your\" Sentiment: positive (1.00 confidence). Topics: Artificial Intelligence. Summary: in the National Center for Artificial Intelligence."
+        }
+    },
+    {
+        "video_id": "IMG_3714",
+        "timestamp": 15.0,
+        "start_time": 15.0,
+        "end_time": 20.0,
+        "faces": [
+            {
+                "person_id": "Person_001",
+                "confidence": 0.8516499996185303
+            }
+        ],
+        "speech": {
+            "text": "your valuable time and thank you for listening to me and",
+            "start_time": 15.0,
+            "end_time": 19.98,
+            "words": [
+                {
+                    "word": "your",
+                    "start_time": 15.0,
+                    "end_time": 15.24
+                },
+                {
+                    "word": "valuable",
+                    "start_time": 15.24,
+                    "end_time": 17.08
+                },
+                {
+                    "word": "time",
+                    "start_time": 17.08,
+                    "end_time": 17.56
+                },
+                {
+                    "word": "and",
+                    "start_time": 17.56,
+                    "end_time": 18.12
+                },
+                {
+                    "word": "thank",
+                    "start_time": 18.12,
+                    "end_time": 18.3
+                },
+                {
+                    "word": "you",
+                    "start_time": 18.3,
+                    "end_time": 18.46
+                },
+                {
+                    "word": "for",
+                    "start_time": 18.46,
+                    "end_time": 18.62
+                },
+                {
+                    "word": "listening",
+                    "start_time": 18.62,
+                    "end_time": 18.94
+                },
+                {
+                    "word": "to",
+                    "start_time": 18.94,
+                    "end_time": 19.14
+                },
+                {
+                    "word": "me",
+                    "start_time": 19.14,
+                    "end_time": 19.26
+                },
+                {
+                    "word": "and",
+                    "start_time": 19.26,
+                    "end_time": 19.98
+                }
+            ]
+        },
+        "sentiment": {
+            "label": "positive",
+            "confidence": 0.999858021736145
+        },
+        "topics": [],
+        "summary": {
+            "text": "your valuable time and thank you for listening to me and"
+        },
+        "modalities": {
+            "vision": true,
+            "speech": true,
+            "sentiment": true,
+            "topics": false,
+            "summary": true
+        },
+        "fusion": {
+            "fusion_confidence": 0.9629,
+            "dominant_modality": "speech",
+            "interpretation": "One face is present. Speech: \"your valuable time and thank you for listening to me and\" Sentiment: positive (1.00 confidence). Summary: your valuable time and thank you for listening to me and"
+        }
+    },
+    {
+        "video_id": "IMG_3714",
+        "timestamp": 20.0,
+        "start_time": 20.0,
+        "end_time": 25.0,
+        "faces": [
+            {
+                "person_id": "Person_001",
+                "confidence": 0.8650829792022705
+            }
+        ],
+        "speech": {
+            "text": "today we will go and discuss about multi -model. So first of all",
+            "start_time": 20.78,
+            "end_time": 25.0,
+            "words": [
+                {
+                    "word": "today",
+                    "start_time": 20.78,
+                    "end_time": 21.38
+                },
+                {
+                    "word": "we",
+                    "start_time": 21.38,
+                    "end_time": 21.64
+                },
+                {
+                    "word": "will",
+                    "start_time": 21.64,
+                    "end_time": 21.8
+                },
+                {
+                    "word": "go",
+                    "start_time": 21.8,
+                    "end_time": 21.98
+                },
+                {
+                    "word": "and",
+                    "start_time": 21.98,
+                    "end_time": 22.1
+                },
+                {
+                    "word": "discuss",
+                    "start_time": 22.1,
+                    "end_time": 22.36
+                },
+                {
+                    "word": "about",
+                    "start_time": 22.36,
+                    "end_time": 22.76
+                },
+                {
+                    "word": "multi",
+                    "start_time": 22.76,
+                    "end_time": 23.2
+                },
+                {
+                    "word": "-model.",
+                    "start_time": 23.2,
+                    "end_time": 23.54
+                },
+                {
+                    "word": "So",
+                    "start_time": 24.1,
+                    "end_time": 24.38
+                },
+                {
+                    "word": "first",
+                    "start_time": 24.38,
+                    "end_time": 24.72
+                },
+                {
+                    "word": "of",
+                    "start_time": 24.72,
+                    "end_time": 24.9
+                },
+                {
+                    "word": "all",
+                    "start_time": 24.9,
+                    "end_time": 25.0
+                }
+            ]
+        },
+        "sentiment": {
+            "label": "neutral",
+            "confidence": 0.85
+        },
+        "topics": [],
+        "summary": {
+            "text": "today we will go and discuss about multi -model."
+        },
+        "modalities": {
+            "vision": true,
+            "speech": true,
+            "sentiment": true,
+            "topics": false,
+            "summary": true
+        },
+        "fusion": {
+            "fusion_confidence": 0.9288,
+            "dominant_modality": "speech",
+            "interpretation": "One face is present. Speech: \"today we will go and discuss about multi -model. So first of all\" Sentiment: neutral (0.85 confidence). Summary: today we will go and discuss about multi -model."
+        }
+    },
+    {
+        "video_id": "IMG_3714",
+        "timestamp": 25.0,
+        "start_time": 25.0,
+        "end_time": 30.0,
+        "faces": [
+            {
+                "person_id": "Person_001",
+                "confidence": 0.8480385541915894
+            }
+        ],
+        "speech": {
+            "text": "all let's make it clear that what is multi -modeling right like what",
+            "start_time": 25.0,
+            "end_time": 30.0,
+            "words": [
+                {
+                    "word": "all",
+                    "start_time": 25.0,
+                    "end_time": 25.48
+                },
+                {
+                    "word": "let's",
+                    "start_time": 25.48,
+                    "end_time": 26.3
+                },
+                {
+                    "word": "make",
+                    "start_time": 26.3,
+                    "end_time": 26.46
+                },
+                {
+                    "word": "it",
+                    "start_time": 26.46,
+                    "end_time": 26.58
+                },
+                {
+                    "word": "clear",
+                    "start_time": 26.58,
+                    "end_time": 26.86
+                },
+                {
+                    "word": "that",
+                    "start_time": 26.86,
+                    "end_time": 27.08
+                },
+                {
+                    "word": "what",
+                    "start_time": 27.08,
+                    "end_time": 27.36
+                },
+                {
+                    "word": "is",
+                    "start_time": 27.36,
+                    "end_time": 27.56
+                },
+                {
+                    "word": "multi",
+                    "start_time": 27.56,
+                    "end_time": 27.94
+                },
+                {
+                    "word": "-modeling",
+                    "start_time": 27.94,
+                    "end_time": 28.7
+                },
+                {
+                    "word": "right",
+                    "start_time": 28.7,
+                    "end_time": 29.2
+                },
+                {
+                    "word": "like",
+                    "start_time": 29.2,
+                    "end_time": 29.96
+                },
+                {
+                    "word": "what",
+                    "start_time": 29.96,
+                    "end_time": 30.0
+                }
+            ]
+        },
+        "sentiment": {
+            "label": "neutral",
+            "confidence": 0.85
+        },
+        "topics": [],
+        "summary": {
+            "text": "all let's make it clear that what is multi -modeling right like what"
+        },
+        "modalities": {
+            "vision": true,
+            "speech": true,
+            "sentiment": true,
+            "topics": false,
+            "summary": true
+        },
+        "fusion": {
+            "fusion_confidence": 0.9245,
+            "dominant_modality": "speech",
+            "interpretation": "One face is present. Speech: \"all let's make it clear that what is multi -modeling right like what\" Sentiment: neutral (0.85 confidence). Summary: all let's make it clear that what is multi -modeling right like what"
+        }
+    },
+    {
+        "video_id": "IMG_3714",
+        "timestamp": 30.0,
+        "start_time": 30.0,
+        "end_time": 35.0,
+        "faces": [
+            {
+                "person_id": "Person_001",
+                "confidence": 0.8591277599334717
+            }
+        ],
+        "speech": {
+            "text": "what is multi -model. So multi -model is basically the thing in which we",
+            "start_time": 30.0,
+            "end_time": 34.58,
+            "words": [
+                {
+                    "word": "what",
+                    "start_time": 30.0,
+                    "end_time": 30.16
+                },
+                {
+                    "word": "is",
+                    "start_time": 30.16,
+                    "end_time": 30.28
+                },
+                {
+                    "word": "multi",
+                    "start_time": 30.28,
+                    "end_time": 30.58
+                },
+                {
+                    "word": "-model.",
+                    "start_time": 30.58,
+                    "end_time": 30.82
+                },
+                {
+                    "word": "So",
+                    "start_time": 30.9,
+                    "end_time": 31.0
+                },
+                {
+                    "word": "multi",
+                    "start_time": 31.0,
+                    "end_time": 31.26
+                },
+                {
+                    "word": "-model",
+                    "start_time": 31.26,
+                    "end_time": 31.64
+                },
+                {
+                    "word": "is",
+                    "start_time": 31.64,
+                    "end_time": 31.88
+                },
+                {
+                    "word": "basically",
+                    "start_time": 31.88,
+                    "end_time": 32.58
+                },
+                {
+                    "word": "the",
+                    "start_time": 32.58,
+                    "end_time": 33.56
+                },
+                {
+                    "word": "thing",
+                    "start_time": 33.56,
+                    "end_time": 33.86
+                },
+                {
+                    "word": "in",
+                    "start_time": 33.86,
+                    "end_time": 34.1
+                },
+                {
+                    "word": "which",
+                    "start_time": 34.1,
+                    "end_time": 34.26
+                },
+                {
+                    "word": "we",
+                    "start_time": 34.26,
+                    "end_time": 34.58
+                }
+            ]
+        },
+        "sentiment": {
+            "label": "neutral",
+            "confidence": 0.85
+        },
+        "topics": [],
+        "summary": {
+            "text": "what is multi -model."
+        },
+        "modalities": {
+            "vision": true,
+            "speech": true,
+            "sentiment": true,
+            "topics": false,
+            "summary": true
+        },
+        "fusion": {
+            "fusion_confidence": 0.9273,
+            "dominant_modality": "speech",
+            "interpretation": "One face is present. Speech: \"what is multi -model. So multi -model is basically the thing in which we\" Sentiment: neutral (0.85 confidence). Summary: what is multi -model."
+        }
+    },
+    {
+        "video_id": "IMG_3714",
+        "timestamp": 35.0,
+        "start_time": 35.0,
+        "end_time": 40.0,
+        "faces": [
+            {
+                "person_id": "Person_001",
+                "confidence": 0.8163576722145081
+            }
+        ],
+        "speech": {
+            "text": "take a lot of outputs from one single thing",
+            "start_time": 35.68,
+            "end_time": 40.0,
+            "words": [
+                {
+                    "word": "take",
+                    "start_time": 35.68,
+                    "end_time": 36.36
+                },
+                {
+                    "word": "a",
+                    "start_time": 36.36,
+                    "end_time": 36.92
+                },
+                {
+                    "word": "lot",
+                    "start_time": 36.92,
+                    "end_time": 37.06
+                },
+                {
+                    "word": "of",
+                    "start_time": 37.06,
+                    "end_time": 37.26
+                },
+                {
+                    "word": "outputs",
+                    "start_time": 37.26,
+                    "end_time": 38.2
+                },
+                {
+                    "word": "from",
+                    "start_time": 38.2,
+                    "end_time": 39.12
+                },
+                {
+                    "word": "one",
+                    "start_time": 39.12,
+                    "end_time": 39.64
+                },
+                {
+                    "word": "single",
+                    "start_time": 39.64,
+                    "end_time": 39.94
+                },
+                {
+                    "word": "thing",
+                    "start_time": 39.94,
+                    "end_time": 40.0
+                }
+            ]
+        },
+        "sentiment": {
+            "label": "neutral",
+            "confidence": 0.85
+        },
+        "topics": [],
+        "summary": {
+            "text": "take a lot of outputs from one single thing"
+        },
+        "modalities": {
+            "vision": true,
+            "speech": true,
+            "sentiment": true,
+            "topics": false,
+            "summary": true
+        },
+        "fusion": {
+            "fusion_confidence": 0.9166,
+            "dominant_modality": "speech",
+            "interpretation": "One face is present. Speech: \"take a lot of outputs from one single thing\" Sentiment: neutral (0.85 confidence). Summary: take a lot of outputs from one single thing"
+        }
+    },
+    {
+        "video_id": "IMG_3714",
+        "timestamp": 40.0,
+        "start_time": 40.0,
+        "end_time": 45.0,
+        "faces": [
+            {
+                "person_id": "Person_001",
+                "confidence": 0.826776385307312
+            }
+        ],
+        "speech": {
+            "text": "thing like a lot of information in terms of output. So multi -modeling is like",
+            "start_time": 40.0,
+            "end_time": 45.0,
+            "words": [
+                {
+                    "word": "thing",
+                    "start_time": 40.0,
+                    "end_time": 40.28
+                },
+                {
+                    "word": "like",
+                    "start_time": 40.28,
+                    "end_time": 40.86
+                },
+                {
+                    "word": "a",
+                    "start_time": 40.86,
+                    "end_time": 40.98
+                },
+                {
+                    "word": "lot",
+                    "start_time": 40.98,
+                    "end_time": 41.18
+                },
+                {
+                    "word": "of",
+                    "start_time": 41.18,
+                    "end_time": 41.38
+                },
+                {
+                    "word": "information",
+                    "start_time": 41.38,
+                    "end_time": 41.82
+                },
+                {
+                    "word": "in",
+                    "start_time": 41.82,
+                    "end_time": 42.16
+                },
+                {
+                    "word": "terms",
+                    "start_time": 42.16,
+                    "end_time": 42.5
+                },
+                {
+                    "word": "of",
+                    "start_time": 42.5,
+                    "end_time": 42.74
+                },
+                {
+                    "word": "output.",
+                    "start_time": 42.74,
+                    "end_time": 43.16
+                },
+                {
+                    "word": "So",
+                    "start_time": 43.66,
+                    "end_time": 43.76
+                },
+                {
+                    "word": "multi",
+                    "start_time": 43.76,
+                    "end_time": 44.08
+                },
+                {
+                    "word": "-modeling",
+                    "start_time": 44.08,
+                    "end_time": 44.46
+                },
+                {
+                    "word": "is",
+                    "start_time": 44.46,
+                    "end_time": 44.76
+                },
+                {
+                    "word": "like",
+                    "start_time": 44.76,
+                    "end_time": 45.0
+                }
+            ]
+        },
+        "sentiment": {
+            "label": "neutral",
+            "confidence": 0.85
+        },
+        "topics": [],
+        "summary": {
+            "text": "So multi -modeling is like"
+        },
+        "modalities": {
+            "vision": true,
+            "speech": true,
+            "sentiment": true,
+            "topics": false,
+            "summary": true
+        },
+        "fusion": {
+            "fusion_confidence": 0.9192,
+            "dominant_modality": "speech",
+            "interpretation": "One face is present. Speech: \"thing like a lot of information in terms of output. So multi -modeling is like\" Sentiment: neutral (0.85 confidence). Summary: So multi -modeling is like"
+        }
+    },
+    {
+        "video_id": "IMG_3714",
+        "timestamp": 45.0,
+        "start_time": 45.0,
+        "end_time": 50.0,
+        "faces": [
+            {
+                "person_id": "Person_001",
+                "confidence": 0.8178831338882446
+            }
+        ],
+        "speech": {
+            "text": "like using deep learning etc to extract the different data",
+            "start_time": 45.0,
+            "end_time": 50.0,
+            "words": [
+                {
+                    "word": "like",
+                    "start_time": 45.0,
+                    "end_time": 45.02
+                },
+                {
+                    "word": "using",
+                    "start_time": 45.02,
+                    "end_time": 45.34
+                },
+                {
+                    "word": "deep",
+                    "start_time": 45.34,
+                    "end_time": 46.12
+                },
+                {
+                    "word": "learning",
+                    "start_time": 46.12,
+                    "end_time": 46.48
+                },
+                {
+                    "word": "etc",
+                    "start_time": 46.48,
+                    "end_time": 46.9
+                },
+                {
+                    "word": "to",
+                    "start_time": 46.9,
+                    "end_time": 47.74
+                },
+                {
+                    "word": "extract",
+                    "start_time": 47.74,
+                    "end_time": 48.4
+                },
+                {
+                    "word": "the",
+                    "start_time": 48.4,
+                    "end_time": 49.04
+                },
+                {
+                    "word": "different",
+                    "start_time": 49.04,
+                    "end_time": 49.66
+                },
+                {
+                    "word": "data",
+                    "start_time": 49.66,
+                    "end_time": 50.0
+                }
+            ]
+        },
+        "sentiment": {
+            "label": "neutral",
+            "confidence": 0.85
+        },
+        "topics": [
+            {
+                "topic": "Deep Learning",
+                "confidence": 0.7
+            },
+            {
+                "topic": "Data Science",
+                "confidence": 0.6
+            }
+        ],
+        "summary": {
+            "text": "like using deep learning etc to extract the different data"
+        },
+        "modalities": {
+            "vision": true,
+            "speech": true,
+            "sentiment": true,
+            "topics": true,
+            "summary": true
+        },
+        "fusion": {
+            "fusion_confidence": 0.8736,
+            "dominant_modality": "speech",
+            "interpretation": "One face is present. Speech: \"like using deep learning etc to extract the different data\" Sentiment: neutral (0.85 confidence). Topics: Deep Learning, Data Science. Summary: like using deep learning etc to extract the different data"
+        }
+    },
+    {
+        "video_id": "IMG_3714",
+        "timestamp": 50.0,
+        "start_time": 50.0,
+        "end_time": 55.0,
+        "faces": [
+            {
+                "person_id": "Person_001",
+                "confidence": 0.8398703932762146
+            }
+        ],
+        "speech": {
+            "text": "data information and things from the single video or something and",
+            "start_time": 50.0,
+            "end_time": 55.0,
+            "words": [
+                {
+                    "word": "data",
+                    "start_time": 50.0,
+                    "end_time": 50.14
+                },
+                {
+                    "word": "information",
+                    "start_time": 50.14,
+                    "end_time": 50.66
+                },
+                {
+                    "word": "and",
+                    "start_time": 50.66,
+                    "end_time": 51.36
+                },
+                {
+                    "word": "things",
+                    "start_time": 51.36,
+                    "end_time": 51.64
+                },
+                {
+                    "word": "from",
+                    "start_time": 51.64,
+                    "end_time": 51.96
+                },
+                {
+                    "word": "the",
+                    "start_time": 51.96,
+                    "end_time": 52.18
+                },
+                {
+                    "word": "single",
+                    "start_time": 52.18,
+                    "end_time": 52.84
+                },
+                {
+                    "word": "video",
+                    "start_time": 52.84,
+                    "end_time": 53.2
+                },
+                {
+                    "word": "or",
+                    "start_time": 53.2,
+                    "end_time": 53.46
+                },
+                {
+                    "word": "something",
+                    "start_time": 53.46,
+                    "end_time": 53.84
+                },
+                {
+                    "word": "and",
+                    "start_time": 53.84,
+                    "end_time": 55.0
+                }
+            ]
+        },
+        "sentiment": {
+            "label": "neutral",
+            "confidence": 0.85
+        },
+        "topics": [
+            {
+                "topic": "Computer Vision",
+                "confidence": 0.6
+            },
+            {
+                "topic": "Data Science",
+                "confidence": 0.6
+            },
+            {
+                "topic": "Video Analysis",
+                "confidence": 0.6
+            }
+        ],
+        "summary": {
+            "text": "data information and things from the single video or something and"
+        },
+        "modalities": {
+            "vision": true,
+            "speech": true,
+            "sentiment": true,
+            "topics": true,
+            "summary": true
+        },
+        "fusion": {
+            "fusion_confidence": 0.858,
+            "dominant_modality": "speech",
+            "interpretation": "One face is present. Speech: \"data information and things from the single video or something and\" Sentiment: neutral (0.85 confidence). Topics: Computer Vision, Data Science, Video Analysis. Summary: data information and things from the single video or something and"
+        }
+    },
+    {
+        "video_id": "IMG_3714",
+        "timestamp": 55.0,
+        "start_time": 55.0,
+        "end_time": 60.0,
+        "faces": [
+            {
+                "person_id": "Person_001",
+                "confidence": 0.772993803024292
+            }
+        ],
+        "speech": {
+            "text": "and analyze it and give a positive session",
+            "start_time": 55.0,
+            "end_time": 60.0,
+            "words": [
+                {
+                    "word": "and",
+                    "start_time": 55.0,
+                    "end_time": 55.66
+                },
+                {
+                    "word": "analyze",
+                    "start_time": 55.66,
+                    "end_time": 58.08
+                },
+                {
+                    "word": "it",
+                    "start_time": 58.08,
+                    "end_time": 58.92
+                },
+                {
+                    "word": "and",
+                    "start_time": 58.92,
+                    "end_time": 59.28
+                },
+                {
+                    "word": "give",
+                    "start_time": 59.28,
+                    "end_time": 59.52
+                },
+                {
+                    "word": "a",
+                    "start_time": 59.52,
+                    "end_time": 59.64
+                },
+                {
+                    "word": "positive",
+                    "start_time": 59.64,
+                    "end_time": 59.88
+                },
+                {
+                    "word": "session",
+                    "start_time": 59.88,
+                    "end_time": 60.0
+                }
+            ]
+        },
+        "sentiment": {
+            "label": "neutral",
+            "confidence": 0.85
+        },
+        "topics": [],
+        "summary": {
+            "text": "and analyze it and give a positive session"
+        },
+        "modalities": {
+            "vision": true,
+            "speech": true,
+            "sentiment": true,
+            "topics": false,
+            "summary": true
+        },
+        "fusion": {
+            "fusion_confidence": 0.9057,
+            "dominant_modality": "speech",
+            "interpretation": "One face is present. Speech: \"and analyze it and give a positive session\" Sentiment: neutral (0.85 confidence). Summary: and analyze it and give a positive session"
+        }
+    },
+    {
+        "video_id": "IMG_3714",
+        "timestamp": 60.0,
+        "start_time": 60.0,
+        "end_time": 60.8683125,
+        "faces": [
+            {
+                "person_id": "Person_001",
+                "confidence": 0.8191109895706177
+            }
+        ],
+        "speech": {
+            "text": "session etc.",
+            "start_time": 60.0,
+            "end_time": 60.5,
+            "words": [
+                {
+                    "word": "session",
+                    "start_time": 60.0,
+                    "end_time": 60.3
+                },
+                {
+                    "word": "etc.",
+                    "start_time": 60.3,
+                    "end_time": 60.5
+                }
+            ]
+        },
+        "sentiment": {
+            "label": "neutral",
+            "confidence": 0.85
+        },
+        "topics": [],
+        "summary": {
+            "text": "session etc."
+        },
+        "modalities": {
+            "vision": true,
+            "speech": true,
+            "sentiment": true,
+            "topics": false,
+            "summary": true
+        },
+        "fusion": {
+            "fusion_confidence": 0.9173,
+            "dominant_modality": "speech",
+            "interpretation": "One face is present. Speech: \"session etc.\" Sentiment: neutral (0.85 confidence). Summary: session etc."
+        }
+    }
+]
