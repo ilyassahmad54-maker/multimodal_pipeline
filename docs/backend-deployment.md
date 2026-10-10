@@ -49,3 +49,41 @@ before using large videos.
 
 Deployment is not complete until a host is selected, the backend is running,
 the dashboard is configured, and a real video analysis succeeds.
+
+## Mac demo controls
+
+From this project's directory:
+
+```sh
+.venv/bin/python scripts/local_demo.py status
+.venv/bin/python scripts/local_demo.py stop
+.venv/bin/python scripts/local_demo.py start
+```
+
+The start command launches the API on `127.0.0.1:8765`, a Cloudflare Quick
+Tunnel, and `caffeinate` to prevent idle sleep while the backend runs. It
+reuses already running demo processes. The stop command stops only those
+tracked processes and restores normal idle sleep behavior. Closing the lid,
+manually sleeping, restarting, or disconnecting the Mac can interrupt the demo.
+
+Demo uploads and results live in the ignored `.local-demo/data/` directory.
+Existing files in `data/raw` and `data/processed` are not served. Model files
+and model caches are reused. Logs are in `.local-demo/backend.log` and
+`.local-demo/tunnel.log`; downloaded tools and process IDs are also ignored.
+
+The tunnel address changes when the tunnel is restarted. Find the new HTTPS
+address in `.local-demo/tunnel.log`, update `NEXT_PUBLIC_API_BASE_URL` in
+Vercel's production settings, and redeploy the dashboard. A backend-only
+restart can reuse the existing tunnel. The helper uses macOS curl for
+provisioning because cloudflared's fixed 15-second API timeout failed on
+this connection; cloudflared still provides the encrypted tunnel itself.
+
+Uploads use ordered 16 MiB chunks, with a maximum video size of 4 GiB, so
+large recordings don't rely on a single large HTTP request. Unfinished
+uploads expire after one hour when another upload starts. API restarts lose
+active upload and analysis job state, so interrupted uploads must be retried.
+
+Validation completed with a generated spoken video through the public tunnel:
+health, CORS, chunk reassembly, real speech transcription, analysis outputs,
+and video playback. To repeat that check while its generated test fixture
+exists, run `.venv/bin/python scripts/verify_local_demo.py`.

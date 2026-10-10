@@ -172,25 +172,38 @@ export async function analyzeVideo(
   const id = genId();
 
   if (!USE_MOCK) {
-    const uploadUrl = backendUrl("/api/analyze");
-    const formData = new FormData();
-    formData.append("file", file);
-    const res = await fetch(uploadUrl, {
-      method: "POST",
-      body: formData,
-    }).catch(() => {
-      throw new Error("Could not reach the video analysis server. It may be starting up; try again shortly.");
-    });
-    if (!res.ok) {
-      const error = await res.json().catch(() => null);
-      if (typeof error?.detail === "string") throw new Error(error.detail);
-      throw new Error(`Upload failed with status ${res.status}`);
+    async function uploadRequest(path: string, options: RequestInit) {
+      const url = backendUrl(path);
+      const response = await fetch(url, options).catch(() => {
+        throw new Error("Could not reach the video analysis server. Check that the Mac backend and tunnel are running.");
+      });
+      if (!response.ok) {
+        const error = await response.json().catch(() => null);
+        if (typeof error?.detail === "string") throw new Error(error.detail);
+        throw new Error(`Upload failed with status ${response.status}`);
+      }
+      return response.json();
     }
 
-    const job = (await res.json()) as {
-      jobId: string;
-      videoId: string;
-    };
+    // Keep each request small enough for the free HTTPS tunnel.
+    const upload: { uploadId: string; chunkSize: number } = await uploadRequest("/api/uploads", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ filename: file.name, size: file.size }),
+    });
+    if (!Number.isSafeInteger(upload.chunkSize) || upload.chunkSize <= 0) {
+      throw new Error("The server returned an invalid upload chunk size.");
+    }
+    for (let offset = 0, index = 0; offset < file.size; offset += upload.chunkSize, index++) {
+      await uploadRequest(`/api/uploads/${upload.uploadId}/chunks/${index}`, {
+        method: "PUT", body: file.slice(offset, offset + upload.chunkSize),
+      });
+      onProgress?.({ videoId: id, stage: "uploading",
+        progress: Math.round((Math.min(offset + upload.chunkSize, file.size) / file.size) * 100) });
+    }
+    const job: { jobId: string; videoId: string } = await uploadRequest(
+      `/api/uploads/${upload.uploadId}/complete`, { method: "POST" }
+    );
 
     while (true) {
       await delay(1000);

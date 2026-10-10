@@ -1,17 +1,20 @@
 from __future__ import annotations
 
 import json
+import asyncio
 import os
 import shutil
 import subprocess
 import sys
 import threading
 import uuid
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, UploadFile, Request
+from pydantic import BaseModel, Field
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -65,6 +68,89 @@ jobs: dict[str, dict[str, Any]] = {}
 # Prevent multiple CPU-heavy pipeline executions from running
 # simultaneously on the development machine.
 pipeline_lock = threading.Lock()
+
+MAX_UPLOAD_BYTES = 4 * 1024 * 1024 * 1024
+CHUNK_BYTES = 16 * 1024 * 1024
+UPLOAD_ROOT = RAW_ROOT / ".uploads"
+UPLOAD_ROOT.mkdir(exist_ok=True)
+uploads: dict[str, dict[str, Any]] = {}
+
+
+class UploadMetadata(BaseModel):
+    filename: str = Field(min_length=1, max_length=255)
+    size: int = Field(gt=0, le=MAX_UPLOAD_BYTES)
+
+
+def validate_video_filename(filename: str) -> str:
+    suffix = Path(filename).suffix.lower()
+    if suffix not in {".mp4", ".mov", ".m4v", ".avi", ".mkv", ".webm"}:
+        raise HTTPException(status_code=400, detail="Use MP4, MOV, M4V, AVI, MKV or WebM.")
+    return suffix
+
+
+def new_raw_path(filename: str) -> Path:
+    # Always unique, including concurrent uploads of the same filename.
+    suffix = validate_video_filename(filename)
+    return RAW_ROOT / f"{safe_video_id(filename)}_{uuid.uuid4().hex[:8]}{suffix}"
+
+
+@app.post("/api/uploads")
+async def begin_upload(metadata: UploadMetadata) -> dict[str, Any]:
+    for upload_id, upload in list(uploads.items()):
+        if time.monotonic() - upload["updated"] > 3600 and not upload["lock"].locked():
+            upload["path"].unlink(missing_ok=True)
+            del uploads[upload_id]
+    if len(uploads) >= 8:
+        raise HTTPException(status_code=429, detail="Too many unfinished uploads. Try again later.")
+    validate_video_filename(metadata.filename)
+    upload_id = uuid.uuid4().hex
+    uploads[upload_id] = {
+        "filename": metadata.filename, "size": metadata.size,
+        "path": UPLOAD_ROOT / f"{upload_id}.part", "received": 0,
+        "next": 0, "updated": time.monotonic(), "lock": asyncio.Lock(),
+    }
+    return {"uploadId": upload_id, "chunkSize": CHUNK_BYTES}
+
+
+@app.put("/api/uploads/{upload_id}/chunks/{index}")
+async def upload_chunk(upload_id: str, index: int, request: Request) -> dict[str, int]:
+    upload = uploads.get(upload_id)
+    if upload is None:
+        raise HTTPException(status_code=404, detail="Upload expired. Please upload again.")
+    async with upload["lock"]:
+        if uploads.get(upload_id) is not upload:
+            raise HTTPException(status_code=409, detail="Upload already completed.")
+        if index != upload["next"]:
+            raise HTTPException(status_code=409, detail="Unexpected upload chunk.")
+        data = bytearray()
+        async for block in request.stream():
+            data.extend(block)
+            if len(data) > CHUNK_BYTES or upload["received"] + len(data) > upload["size"]:
+                raise HTTPException(status_code=413, detail="Upload chunk is too large.")
+        if not data:
+            raise HTTPException(status_code=400, detail="Upload chunk is empty.")
+        with upload["path"].open("ab") as output:
+            output.write(data)
+        upload["received"] += len(data)
+        upload["next"] += 1
+        upload["updated"] = time.monotonic()
+        return {"received": upload["received"]}
+
+
+@app.post("/api/uploads/{upload_id}/complete")
+async def complete_upload(upload_id: str) -> dict[str, Any]:
+    upload = uploads.get(upload_id)
+    if upload is None:
+        raise HTTPException(status_code=404, detail="Upload not found.")
+    async with upload["lock"]:
+        if uploads.get(upload_id) is not upload:
+            raise HTTPException(status_code=409, detail="Upload already completed.")
+        if upload["received"] != upload["size"]:
+            raise HTTPException(status_code=400, detail="Upload is incomplete.")
+        raw_path = new_raw_path(upload["filename"])
+        upload["path"].rename(raw_path)
+        del uploads[upload_id]
+        return start_analysis(upload["filename"], raw_path, 1.0)
 
 
 # ============================================================
@@ -572,27 +658,21 @@ async def analyze(
             detail="FPS must be greater than zero.",
         )
 
-    video_id = safe_video_id(file.filename)
-
-    # Avoid overwriting an existing analysis unintentionally.
-    # Add a short unique suffix if the same filename is uploaded again.
-    raw_path = RAW_ROOT / f"{video_id}{suffix}"
-
-    if raw_path.exists():
-        video_id = f"{video_id}_{uuid.uuid4().hex[:8]}"
-        raw_path = RAW_ROOT / f"{video_id}{suffix}"
+    raw_path = new_raw_path(file.filename)
 
     try:
 
         with raw_path.open("wb") as buffer:
-
+            received = 0
             while True:
 
                 chunk = await file.read(1024 * 1024)
 
                 if not chunk:
                     break
-
+                received += len(chunk)
+                if received > MAX_UPLOAD_BYTES:
+                    raise HTTPException(status_code=413, detail="Video exceeds the 4 GB upload limit.")
                 buffer.write(chunk)
 
     except Exception:
@@ -602,12 +682,17 @@ async def analyze(
 
         raise
 
+    return start_analysis(file.filename, raw_path, fps)
+
+
+def start_analysis(filename: str, raw_path: Path, fps: float) -> dict[str, Any]:
+    video_id = raw_path.stem
     job_id = uuid.uuid4().hex
 
     jobs[job_id] = {
         "jobId": job_id,
         "videoId": video_id,
-        "filename": file.filename,
+        "filename": filename,
         "status": "processing",
         "stage": "uploading",
         "progress": 100,
