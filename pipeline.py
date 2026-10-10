@@ -43,7 +43,7 @@ EVENT_DURATION = 5.0
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 
-DATA_ROOT = PROJECT_ROOT / "data"
+DATA_ROOT = Path(os.environ.get("DATA_ROOT", str(PROJECT_ROOT / "data"))).resolve()
 RAW_ROOT = DATA_ROOT / "raw"
 PROCESSED_ROOT = DATA_ROOT / "processed"
 

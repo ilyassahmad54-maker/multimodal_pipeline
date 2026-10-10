@@ -1,4 +1,5 @@
 from pathlib import Path
+import os
 
 import numpy as np
 from insightface.app import FaceAnalysis
@@ -11,7 +12,7 @@ from schemas import FaceResult
 # ============================================================
 
 MODEL_ROOT = (
-    Path(__file__).resolve().parent.parent / "models"
+    Path(os.environ.get("MODEL_ROOT", str(Path(__file__).resolve().parent.parent / "models")))
 )
 
 SIMILARITY_THRESHOLD = 0.45

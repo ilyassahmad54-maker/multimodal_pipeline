@@ -1,5 +1,18 @@
 # Multimodal Video Intelligence Pipeline
 
+## Hosted dashboard
+
+Website: https://ncai-video-intelligence-old.vercel.app
+
+The Next.js dashboard is deployed on Vercel's Hobby plan from
+`ncai-video-intelligence-old/`. The Python analysis API is not hosted by this
+deployment. Uploads and analysis require a running backend.
+
+To connect a hosted backend, set `NEXT_PUBLIC_API_BASE_URL` in Vercel to its
+public HTTPS URL and redeploy. Set `CORS_ORIGINS` on the backend to the
+dashboard URL. Backend storage paths can be configured with `DATA_ROOT` and
+`MODEL_ROOT`; their defaults remain the local `data/` and `models/` folders.
+
 Phase 1 implements the ingestion layer for the NCAI multimodal internship project.
 
 ## Current goal
