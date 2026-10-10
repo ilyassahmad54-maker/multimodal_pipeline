@@ -41,7 +41,7 @@ export default function AnalyzePage() {
       setState({
         phase: "error",
         fileName: file.name,
-        message: "Video processing failed.",
+        message: err instanceof Error ? err.message : "Video processing failed.",
       });
     }
   };

@@ -28,7 +28,8 @@ import {
  *   GET    /api/health                     -> getHealth()
  */
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
+const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL ??
+  (process.env.NODE_ENV === "development" ? "http://localhost:8000" : "")).replace(/\/$/, "");
 const USE_MOCK = false;
 
 interface StoreRecord {
@@ -47,6 +48,9 @@ function notify() {
 }
 
 function backendUrl(path: string): string {
+  if (!API_BASE) {
+    throw new Error("Video analysis is unavailable because the backend is not connected yet.");
+  }
   return `${API_BASE}${path}`;
 }
 
@@ -168,13 +172,18 @@ export async function analyzeVideo(
   const id = genId();
 
   if (!USE_MOCK) {
+    const uploadUrl = backendUrl("/api/analyze");
     const formData = new FormData();
     formData.append("file", file);
-    const res = await fetch(backendUrl("/api/analyze"), {
+    const res = await fetch(uploadUrl, {
       method: "POST",
       body: formData,
+    }).catch(() => {
+      throw new Error("Could not reach the video analysis server. It may be starting up; try again shortly.");
     });
     if (!res.ok) {
+      const error = await res.json().catch(() => null);
+      if (typeof error?.detail === "string") throw new Error(error.detail);
       throw new Error(`Upload failed with status ${res.status}`);
     }
 

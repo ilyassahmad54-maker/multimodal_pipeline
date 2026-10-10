@@ -1,4 +1,4 @@
-opencv-python==5.0.0.93
+opencv-python==4.10.0.84
 numpy==1.26.4
 pandas==3.0.5
 PyYAML==6.0.3
