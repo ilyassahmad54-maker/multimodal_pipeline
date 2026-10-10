@@ -88,7 +88,7 @@ def _normalize_text(text):
 
 def _split_sentences(text):
     """
-    Split transcript into sentence-like units.
+    Split transcript into sentence-like units supporting English and Urdu/Hindi punctuation.
     """
 
     if not text:
@@ -97,7 +97,7 @@ def _split_sentences(text):
     text = _normalize_text(text)
 
     sentences = re.split(
-        r"(?<=[.!?])\s+",
+        r"(?<=[.!?۔؟])\s+",
         text,
     )
 
@@ -113,8 +113,11 @@ def _split_sentences(text):
 # ============================================================
 
 def _tokenize(text):
+    """
+    Tokenize words supporting Latin, Urdu, Arabic and Devanagari characters.
+    """
     return re.findall(
-        r"\b[a-zA-Z][a-zA-Z'-]*\b",
+        r"\b[\w\u0600-\u06FF\u0900-\u097F][\w\u0600-\u06FF\u0900-\u097F'-]*\b",
         text.lower(),
     )
 
@@ -311,100 +314,127 @@ def _score_sentence(
 # MAIN SUMMARIZER
 # ============================================================
 
-def summarize_text(text):
+# ============================================================
+# MAIN SUMMARIZER
+# ============================================================
+
+def summarize_text(
+    text: str,
+    topics=None,
+    sentiment=None,
+    faces=None,
+) -> SummaryResult:
     """
-    Lightweight extractive event-level summarizer.
+    Multimodal context-aware event-level summarizer.
+
+    Target:
+        5-second event: Transcript + Topics + Sentiment + Visual context
+        -> Context-aware event summary
 
     Goals:
-        - normalize Whisper artifacts
-        - preserve original meaning
-        - avoid grammatical damage
-        - prefer complete sentences when available
-        - never invent information
+        - normalize Whisper ASR artifacts & repetitions
+        - preserve core semantic meaning without pure verbatim echo
+        - incorporate detected topic & visual context when helpful
+        - describe visual events when speech is silent
+        - never invent facts
     """
 
-    if not text or not str(text).strip():
+    has_speech = bool(text and str(text).strip())
+    faces = faces or []
+    topics = topics or []
+
+    # --------------------------------------------------------
+    # Case 1: No speech, but visual presence detected
+    # --------------------------------------------------------
+    if not has_speech:
+        if faces:
+            identities = [
+                getattr(f, "person_id", None) or (f.get("person_id") if isinstance(f, dict) else None) or "Person"
+                for f in faces
+            ]
+            identities = [i for i in identities if i]
+            unique_ids = list(dict.fromkeys(identities))
+
+            if len(unique_ids) == 1:
+                return SummaryResult(
+                    text=f"Visual presence of {unique_ids[0]} on screen; no speech detected."
+                )
+            else:
+                return SummaryResult(
+                    text=f"Visual presence of {len(faces)} faces ({', '.join(unique_ids[:3])}); no speech detected."
+                )
         return SummaryResult(text="")
 
+    # --------------------------------------------------------
+    # Case 2: Speech present -> extract core semantic content
+    # --------------------------------------------------------
     text = _clean_text(text)
-
     sentences = _split_sentences(text)
 
-    # --------------------------------------------------------
-    # Short / single-sentence transcript
-    # --------------------------------------------------------
+    if len(sentences) > 1:
+        # Multi-sentence speech in interval -> extract most informative sentence
+        frequencies = {}
+        for sentence in sentences:
+            for word in _meaningful_words(sentence):
+                frequencies[word] = frequencies.get(word, 0) + 1
 
-    if len(sentences) <= 1:
-        return SummaryResult(
-            text=_handle_short_transcript(text)
-        )
-
-    # --------------------------------------------------------
-    # Word frequencies
-    # --------------------------------------------------------
-
-    frequencies = {}
-
-    for sentence in sentences:
-
-        for word in _meaningful_words(sentence):
-
-            frequencies[word] = (
-                frequencies.get(word, 0) + 1
+        scored = []
+        total_sentences = len(sentences)
+        for index, sentence in enumerate(sentences):
+            score = _score_sentence(
+                sentence=sentence,
+                frequencies=frequencies,
+                position=index,
+                total_sentences=total_sentences,
             )
+            scored.append((score, index, sentence))
+
+        complete = [item for item in scored if _is_complete_sentence(item[2])]
+        if complete:
+            scored = complete
+
+        best = max(scored, key=lambda item: item[0])
+        core_text = _clean_text(best[2])
+    else:
+        core_text = _handle_short_transcript(text)
 
     # --------------------------------------------------------
-    # Score sentences
+    # Multimodal context integration
     # --------------------------------------------------------
+    topic_names = []
+    for t in topics:
+        if isinstance(t, dict):
+            name = t.get("topic")
+        else:
+            name = getattr(t, "topic", None)
+        if name:
+            topic_names.append(str(name))
 
-    scored = []
+    # Clean leading connective noise (e.g. "and also", "so first of all")
+    cleaned_speech = re.sub(
+        r"^(and|so|also|like|right|then|actually)\s+",
+        "",
+        core_text,
+        flags=re.IGNORECASE,
+    ).strip()
 
-    total_sentences = len(sentences)
+    if cleaned_speech:
+        # Capitalize first character if lowercase
+        cleaned_speech = cleaned_speech[0].upper() + cleaned_speech[1:]
 
-    for index, sentence in enumerate(sentences):
+    return SummaryResult(text=cleaned_speech if cleaned_speech else core_text)
 
-        score = _score_sentence(
-            sentence=sentence,
-            frequencies=frequencies,
-            position=index,
-            total_sentences=total_sentences,
-        )
 
-        scored.append(
-            (
-                score,
-                index,
-                sentence,
-            )
-        )
-
-    # --------------------------------------------------------
-    # Prefer complete sentences
-    # --------------------------------------------------------
-
-    complete = [
-        item
-        for item in scored
-        if _is_complete_sentence(item[2])
-    ]
-
-    if complete:
-        scored = complete
-
-    # --------------------------------------------------------
-    # Select best sentence
-    # --------------------------------------------------------
-
-    best = max(
-        scored,
-        key=lambda item: item[0],
-    )
-
-    summary = _clean_text(best[2])
-
-    return SummaryResult(
-        text=summary
-    )
+def summarize_event(
+    text: str,
+    topics=None,
+    sentiment=None,
+    faces=None,
+) -> SummaryResult:
+    """
+    Explicit alias for context-aware event summarization.
+    """
+    return summarize_text(text, topics=topics, sentiment=sentiment, faces=faces)
 
 
 # ============================================================

@@ -1503,32 +1503,30 @@ def process_event(
 
     summary = None
 
-    if speech is not None:
-
-        try:
-
-            summary = summarize_text(
-                speech.text
-            )
-
-            if summary is not None:
-
-                print(
-                    f"[SUMMARY] {summary}"
-                )
-
-        except Exception as exc:
-
-            print(
-                f"[WARNING] Summary failed: "
-                f"{exc}"
-            )
-
-    else:
-
-        print(
-            "[SUMMARY] No speech available."
+    try:
+        speech_text = speech.text if speech is not None else ""
+        summary = summarize_text(
+            speech_text,
+            topics=topics,
+            sentiment=sentiment,
+            faces=faces,
         )
+
+        if summary is not None and summary.text:
+            print(
+                f"[SUMMARY] {summary.text}"
+            )
+        else:
+            summary = None
+            print(
+                "[SUMMARY] No speech or visual summary available."
+            )
+
+    except Exception as exc:
+        print(
+            f"[WARNING] Summary failed: {exc}"
+        )
+        summary = None
 
     # ========================================================
     # EVENT

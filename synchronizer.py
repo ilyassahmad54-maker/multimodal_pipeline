@@ -162,12 +162,9 @@ def build_fusion(
         ).strip()
 
         if speech_text:
-
-            # Speech availability is strong evidence,
-            # but it is not treated as a model confidence.
-            #
-            # A slightly lower value than 1.0 prevents
-            # speech presence from falsely implying certainty.
+            # Speech availability is strong semantic evidence,
+            # but this value is a transparent heuristic rather
+            # than transcription accuracy or calibrated confidence.
             evidence["speech"] = 0.90
 
     # --------------------------------------------------------
@@ -225,10 +222,9 @@ def build_fusion(
         ).strip()
 
         if summary_text:
-
-            # Summary is supporting evidence.
-            # It does not have an independent model confidence
-            # in the current implementation.
+            # Summary availability provides supporting evidence.
+            # This is a transparent heuristic, not a calibrated
+            # measure of summary quality or accuracy.
             evidence["summary"] = 0.70
 
     # ========================================================

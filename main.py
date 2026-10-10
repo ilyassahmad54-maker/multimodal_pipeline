@@ -25,6 +25,10 @@ from modules.face import detect_faces
 from modules.sentiment import analyze_sentiment
 from modules.topics import identify_topics
 from modules.summary import summarize_text
+from modules.speech import (
+    get_speech_for_interval,
+    load_whisper_json as load_speech_segments,
+)
 
 try:
     from synchronizer import synchronize_event
@@ -565,208 +569,32 @@ def extract_segment_words(
 # ============================================================
 
 def speech_for_event(
-    whisper_data: Optional[Dict[str, Any]],
+    speech_segments,
     start_time: float,
     end_time: float,
 ) -> Optional[SpeechResult]:
 
-    if not whisper_data:
+    """
+    Select speech words belonging to one event.
+
+    Temporal ownership is delegated to the canonical alignment
+    implementation in modules.speech.get_speech_for_interval().
+
+    Word ownership policy:
+        midpoint = (word.start_time + word.end_time) / 2
+
+        start_time <= midpoint < end_time
+
+    Original Whisper word timestamps are preserved.
+    """
+
+    if not speech_segments:
         return None
 
-    segments = extract_whisper_segments(
-        whisper_data
-    )
-
-    selected_words: List[WordTimestamp] = []
-
-    # --------------------------------------------------------
-    # Prefer word timestamps.
-    #
-    # This prevents the same complete Whisper segment from
-    # being copied into multiple 5-second events.
-    # --------------------------------------------------------
-
-    for segment in segments:
-
-        words = extract_segment_words(
-            segment
-        )
-
-        for word in words:
-
-            if (
-                word.end_time > start_time
-                and word.start_time < end_time
-            ):
-
-                clipped_start = max(
-                    start_time,
-                    word.start_time,
-                )
-
-                clipped_end = min(
-                    end_time,
-                    word.end_time,
-                )
-
-                if clipped_end > clipped_start:
-
-                    selected_words.append(
-                        WordTimestamp(
-                            word=word.word,
-                            start_time=clipped_start,
-                            end_time=clipped_end,
-                        )
-                    )
-
-    # --------------------------------------------------------
-    # Build text from words
-    # --------------------------------------------------------
-
-    if selected_words:
-
-        text = " ".join(
-            word.word
-            for word in selected_words
-        ).strip()
-
-        if text:
-
-            return SpeechResult(
-                text=text,
-                start_time=max(
-                    start_time,
-                    selected_words[0].start_time,
-                ),
-                end_time=min(
-                    end_time,
-                    selected_words[-1].end_time,
-                ),
-                words=selected_words,
-            )
-
-    # --------------------------------------------------------
-    # Fallback to segment-level timestamps if word timestamps
-    # are unavailable.
-    # --------------------------------------------------------
-
-    selected_segments = []
-
-    for segment in segments:
-
-        seg_start = safe_float(
-            segment.get(
-                "start",
-                segment.get(
-                    "start_time",
-                    0.0,
-                ),
-            )
-        )
-
-        seg_end = safe_float(
-            segment.get(
-                "end",
-                segment.get(
-                    "end_time",
-                    seg_start,
-                ),
-            )
-        )
-
-        if (
-            seg_end > start_time
-            and seg_start < end_time
-        ):
-
-            selected_segments.append(
-                segment
-            )
-
-    if not selected_segments:
-        return None
-
-    texts = []
-
-    speech_start = end_time
-    speech_end = start_time
-
-    for segment in selected_segments:
-
-        text = str(
-            segment.get(
-                "text",
-                "",
-            )
-        ).strip()
-
-        if text:
-            texts.append(text)
-
-        seg_start = safe_float(
-            segment.get(
-                "start",
-                segment.get(
-                    "start_time",
-                    start_time,
-                ),
-            )
-        )
-
-        seg_end = safe_float(
-            segment.get(
-                "end",
-                segment.get(
-                    "end_time",
-                    end_time,
-                ),
-            )
-        )
-
-        speech_start = min(
-            speech_start,
-            max(
-                start_time,
-                seg_start,
-            ),
-        )
-
-        speech_end = max(
-            speech_end,
-            min(
-                end_time,
-                seg_end,
-            ),
-        )
-
-    combined_text = " ".join(
-        texts
-    ).strip()
-
-    if not combined_text:
-        return None
-
-    speech_start = max(
+    return get_speech_for_interval(
+        speech_segments,
         start_time,
-        min(
-            speech_start,
-            end_time,
-        ),
-    )
-
-    speech_end = min(
         end_time,
-        max(
-            speech_end,
-            start_time,
-        ),
-    )
-
-    return SpeechResult(
-        text=combined_text,
-        start_time=speech_start,
-        end_time=speech_end,
-        words=[],
     )
 
 
@@ -1599,7 +1427,7 @@ def process_event(
     frame,
     start_time: float,
     end_time: float,
-    whisper_data: Optional[Dict[str, Any]],
+    speech_segments=None,
     cache_key: Optional[str] = None,
 ) -> MultimodalEvent:
 
@@ -1671,7 +1499,7 @@ def process_event(
     # ========================================================
 
     speech = speech_for_event(
-        whisper_data,
+        speech_segments,
         start_time,
         end_time,
     )
@@ -1766,29 +1594,30 @@ def process_event(
 
     summary = None
 
-    if speech is not None:
-
-        try:
-
-            summary = summarize_text(
-                speech.text
-            )
-
-            print(
-                f"[SUMMARY] {summary}"
-            )
-
-        except Exception as exc:
-
-            print(
-                f"[WARNING] Summary failed: {exc}"
-            )
-
-    else:
-
-        print(
-            "[SUMMARY] No speech available."
+    try:
+        speech_text = speech.text if speech is not None else ""
+        summary = summarize_text(
+            speech_text,
+            topics=topics,
+            sentiment=sentiment,
+            faces=faces,
         )
+
+        if summary is not None and summary.text:
+            print(
+                f"[SUMMARY] {summary.text}"
+            )
+        else:
+            summary = None
+            print(
+                "[SUMMARY] No speech or visual summary available."
+            )
+
+    except Exception as exc:
+        print(
+            f"[WARNING] Summary failed: {exc}"
+        )
+        summary = None
 
     # ========================================================
     # CREATE EVENT
@@ -2130,6 +1959,22 @@ def run_pipeline(
 
     whisper_data = load_whisper_json(output_dir)
 
+    # Canonical parsed Whisper representation used for
+    # word-level temporal alignment. The raw whisper_data
+    # dictionary remains untouched.
+    speech_segments = []
+
+    if whisper_path.exists():
+        try:
+            speech_segments = load_speech_segments(
+                str(whisper_path)
+            )
+        except Exception as exc:
+            print(
+                f"[WARNING] Could not load canonical speech segments: {exc}"
+            )
+            speech_segments = []
+
     print(
         f"Ingestion output: {output_dir}"
     )
@@ -2277,7 +2122,7 @@ def run_pipeline(
 
             end_time=end_time,
 
-            whisper_data=whisper_data,
+            speech_segments=speech_segments,
 
             cache_key=cache_key,
         )

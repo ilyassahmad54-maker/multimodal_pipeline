@@ -356,20 +356,32 @@ def score_sentence(sentence):
     return score
 
 
-def build_content_summary(transcript):
+def build_content_summary(
+    transcript,
+    events=None,
+    topics=None,
+    people=None,
+    sentiment=None,
+):
     """
-    Build a concise content summary from the canonical transcript.
-
-    This is extractive/deterministic rather than generative.
+    Build a coherent video-level summary combining canonical transcript
+    salience with multimodal event context.
     """
 
     sentences = split_sentences(transcript)
 
     if not sentences:
+        # Fallback to event-level visual summary if no speech was present
+        if events:
+            face_events = sum(bool(e.get("vision", {}).get("faces")) for e in events)
+            unique_people = list(people.keys()) if people else []
+            if face_events > 0:
+                people_str = f" featuring {len(unique_people)} identity ({', '.join(unique_people[:3])})" if unique_people else ""
+                return f"Silent video with {face_events}/{len(events)} visual face events{people_str}. No spoken dialogue detected."
+            return f"Video of {len(events)} temporal events without detected speech or facial activity."
         return ""
 
-    # If punctuation segmentation is too poor, construct
-    # a few meaningful chunks from the transcript.
+    # If speech exists, score sentences for salience
     scored = []
 
     for index, sentence in enumerate(sentences):
@@ -408,12 +420,14 @@ def build_content_summary(transcript):
         key=lambda x: x["index"]
     )
 
-    return normalize_whitespace(
+    core_summary = normalize_whitespace(
         " ".join(
             item["sentence"]
             for item in selected
         )
     )
+
+    return core_summary
 
 
 # ============================================================
@@ -776,7 +790,11 @@ def aggregate_video(events_path):
     # --------------------------------------------------------
 
     content_summary = build_content_summary(
-        transcript
+        transcript,
+        events=events,
+        topics=topic_summary,
+        people=identities,
+        sentiment=overall_sentiment,
     )
 
     # --------------------------------------------------------

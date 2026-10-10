@@ -139,39 +139,40 @@ def _is_very_short(text: str) -> bool:
 
 def _looks_factual(text: str) -> bool:
     """
-    Detect statements that are more likely to be factual/descriptive
+    Detect statements that are more likely to be purely factual/descriptive
     than emotionally expressive.
-
-    This is NOT a sentence-specific rule.
 
     Examples of factual patterns:
         "The hospital has three floors."
         "The meeting starts at five."
         "The child is on the third floor."
 
-    We only use this as a weak signal, never as an automatic
-    neutral classifier.
+    Emotional sentences (e.g. 'terrible accident', 'wonderful news')
+    must not be treated as factual even if they contain numbers or verbs.
     """
 
     lower = text.lower()
 
+    # Never treat explicitly emotional statements as neutral factual descriptions.
+    if _contains_strong_emotional_language(lower):
+        return False
+
     factual_patterns = [
         r"\bthere is\b",
         r"\bthere are\b",
-        r"\bhas\b",
-        r"\bhave\b",
-        r"\bcontains\b",
         r"\bconsists of\b",
         r"\bis located\b",
         r"\bwas located\b",
-        r"\bis on\b",
-        r"\bwas on\b",
-        r"\bare on\b",
-        r"\bwere on\b",
+        r"\bis on the\b",
+        r"\bwas on the\b",
+        r"\bare on the\b",
+        r"\bwere on the\b",
         r"\bstarts at\b",
         r"\bends at\b",
         r"\bat \d+\b",
         r"\b\d+\s*(floor|floors|people|rooms|years|minutes|hours)\b",
+        r"\bپر مشتمل ہے\b",
+        r"\bواقع ہے\b",
     ]
 
     matches = sum(
@@ -611,13 +612,14 @@ def analyze_sentiment(text: str) -> SentimentResult:
     # Conservative cleanup of obvious ASR repetitions.
     processed_text = _remove_repeated_tokens(text)
 
-    # Extremely short text has little semantic information.
+    # Short text: if it has explicit emotional language, evaluate it; otherwise default to neutral.
     if _is_very_short(processed_text):
-
-        return SentimentResult(
-            label="neutral",
-            confidence=0.60,
-        )
+        direction = _keyword_direction(processed_text)
+        if not direction:
+            return SentimentResult(
+                label="neutral",
+                confidence=0.60,
+            )
 
     # Run multilingual semantic model.
     model_label, model_confidence = _run_model(

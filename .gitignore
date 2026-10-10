@@ -8,3 +8,19 @@ data/processed/*
 !data/processed/.gitkeep
 models/*
 !models/.gitkeep
+
+# Local dependencies, caches, and build outputs
+node_modules/
+.next/
+out/
+.pytest_cache/
+
+# Local credentials and environment settings
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+*.pem
+*.key
+*.log
+*.tsbuildinfo

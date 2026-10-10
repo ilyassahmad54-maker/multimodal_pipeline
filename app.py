@@ -1,6 +1,9 @@
+from __future__ import annotations
+
 import json
-from pathlib import Path
+import sys
 from collections import Counter
+from pathlib import Path
 
 import pandas as pd
 import streamlit as st
@@ -11,56 +14,133 @@ import streamlit as st
 # ============================================================
 
 st.set_page_config(
-    page_title="NCAI Multimodal Video Intelligence",
-    page_icon="🎥",
+    page_title="NCAI | Multimodal Video Intelligence",
+    page_icon="◈",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
 
 # ============================================================
-# PATHS
+# PROJECT PATHS
 # ============================================================
 
-ROOT = Path(__file__).resolve().parent
-PROCESSED_ROOT = ROOT / "data" / "processed"
+PROJECT_ROOT = Path(__file__).resolve().parent
+RAW_ROOT = PROJECT_ROOT / "data" / "raw"
+PROCESSED_ROOT = PROJECT_ROOT / "data" / "processed"
+
+RAW_ROOT.mkdir(parents=True, exist_ok=True)
+PROCESSED_ROOT.mkdir(parents=True, exist_ok=True)
 
 
 # ============================================================
-# STYLING
+# CSS
 # ============================================================
 
 st.markdown(
     """
     <style>
-    .main-title {
-        font-size: 42px;
-        font-weight: 700;
-        margin-bottom: 0;
+
+    .stApp {
+        background: #0b0f14;
+        color: #e8edf3;
     }
 
-    .subtitle {
-        font-size: 16px;
-        color: #888888;
+    [data-testid="stHeader"] {
+        background: #0b0f14;
+    }
+
+    [data-testid="stSidebar"] {
+        background: #10151c;
+        border-right: 1px solid #222c36;
+    }
+
+    .block-container {
+        max-width: 1450px;
+        padding-top: 2rem;
+        padding-bottom: 4rem;
+    }
+
+    h1, h2, h3 {
+        color: #f4f7fa !important;
+    }
+
+    p, span, label {
+        color: #c7d0da;
+    }
+
+    .brand {
+        font-size: 1.45rem;
+        font-weight: 800;
+        color: #ffffff;
+        margin-bottom: 3px;
+    }
+
+    .brand-sub {
+        color: #8793a1;
+        font-size: 0.82rem;
         margin-bottom: 25px;
     }
 
-    .section-title {
-        font-size: 27px;
-        font-weight: 650;
-        margin-top: 30px;
-        margin-bottom: 12px;
+    .eyebrow {
+        color: #7f8b99;
+        font-size: 0.76rem;
+        font-weight: 700;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
     }
 
-    .small-muted {
-        color: #888888;
-        font-size: 13px;
+    .upload-box {
+        background: #111820;
+        border: 1px solid #2a3540;
+        border-radius: 14px;
+        padding: 22px;
+        margin: 12px 0 20px 0;
     }
 
-    div[data-testid="stMetric"] {
+    .section-note {
+        color: #8793a1;
+        font-size: 0.85rem;
+    }
+
+    [data-testid="stMetric"] {
+        background: #111820;
+        border: 1px solid #222c36;
+        border-radius: 12px;
+        padding: 14px;
+    }
+
+    [data-testid="stMetricLabel"] {
+        color: #8d99a7 !important;
+    }
+
+    [data-testid="stMetricValue"] {
+        color: #f1f5f9 !important;
+    }
+
+    [data-testid="stExpander"] {
+        background: #111820;
+        border: 1px solid #222c36;
         border-radius: 10px;
-        padding: 10px;
     }
+
+    .stButton > button {
+        border-radius: 8px;
+        min-height: 42px;
+    }
+
+    .status-online {
+        color: #78d89b;
+        font-weight: 600;
+        font-size: 0.84rem;
+    }
+
+    .status-processing {
+        color: #f2c66d;
+        font-weight: 600;
+        font-size: 0.84rem;
+    }
+
     </style>
     """,
     unsafe_allow_html=True,
@@ -71,40 +151,19 @@ st.markdown(
 # HELPERS
 # ============================================================
 
-def load_json(path):
+def load_json(path: Path, default=None):
+    if default is None:
+        default = {}
+
     try:
-        if path.exists():
-            with path.open("r", encoding="utf-8") as f:
-                return json.load(f)
+        if not path.exists():
+            return default
+
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+
     except Exception:
-        return None
-    return None
-
-
-def discover_videos():
-    videos = []
-
-    if not PROCESSED_ROOT.exists():
-        return videos
-
-    for folder in sorted(PROCESSED_ROOT.iterdir()):
-        if not folder.is_dir():
-            continue
-
-        events_path = folder / "events.json"
-
-        if events_path.exists():
-            videos.append(
-                {
-                    "id": folder.name,
-                    "folder": folder,
-                    "events": events_path,
-                    "metrics": folder / "metrics.json",
-                    "summary": folder / "video_summary.json",
-                }
-            )
-
-    return videos
+        return default
 
 
 def safe_float(value, default=0.0):
@@ -123,548 +182,621 @@ def fmt_time(seconds):
     return f"{minutes:02d}:{secs:05.2f}"
 
 
+def normalize_events(data):
+    if isinstance(data, list):
+        return data
+
+    if isinstance(data, dict):
+        for key in ("events", "data", "results"):
+            if isinstance(data.get(key), list):
+                return data[key]
+
+    return []
+
+
 def get_vision(event):
-    """
-    Supports:
-      event["vision"]
-      event["faces"]
-    """
-    vision = event.get("vision")
-
-    if isinstance(vision, dict):
-        return vision
-
-    return {}
+    return event.get("vision") or {}
 
 
 def get_faces(event):
     vision = get_vision(event)
 
-    faces = vision.get("faces", [])
+    faces = vision.get("faces")
 
     if isinstance(faces, list):
         return faces
 
-    faces = event.get("faces", [])
-
-    if isinstance(faces, list):
-        return faces
+    if isinstance(faces, dict):
+        return [faces]
 
     return []
 
 
 def get_speech(event):
-    speech = event.get("speech")
-
-    if isinstance(speech, dict):
-        return speech
-
-    return None
+    return event.get("speech") or {}
 
 
 def get_sentiment(event):
-    sentiment = event.get("sentiment")
-
-    if isinstance(sentiment, dict):
-        return sentiment
-
-    return None
+    return event.get("sentiment") or {}
 
 
 def get_topics(event):
-    topics = event.get("topics", [])
+    value = event.get("topics")
 
-    if isinstance(topics, list):
-        return topics
+    if value is None:
+        value = event.get("topic")
 
-    return []
+    if isinstance(value, dict):
+        return value
+
+    if isinstance(value, list):
+        return {"topics": value}
+
+    return {}
 
 
 def get_summary(event):
-    summary = event.get("summary")
+    value = event.get("summary")
 
-    if isinstance(summary, dict):
-        return summary.get("text", "")
+    if isinstance(value, str):
+        return value
 
-    if isinstance(summary, str):
-        return summary
+    if isinstance(value, dict):
+        for key in ("text", "summary", "content"):
+            if value.get(key):
+                return str(value[key])
 
     return ""
 
 
 def get_fusion(event):
-    fusion = event.get("fusion")
+    return event.get("fusion") or {}
 
-    if isinstance(fusion, dict):
-        return fusion
+
+def transcript_text(speech):
+    for key in (
+        "text",
+        "transcript",
+        "normalized_text",
+        "event_text",
+    ):
+        value = speech.get(key)
+
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+
+    words = speech.get("words")
+
+    if isinstance(words, list):
+        output = []
+
+        for word in words:
+            if isinstance(word, dict):
+                text = word.get("word") or word.get("text") or ""
+            else:
+                text = str(word)
+
+            if text:
+                output.append(text)
+
+        return " ".join(output).strip()
+
+    return ""
+
+
+def sentiment_label(sentiment):
+    for key in ("label", "sentiment", "class"):
+        value = sentiment.get(key)
+
+        if isinstance(value, str) and value.strip():
+            return value.strip().title()
+
+    return "Unknown"
+
+
+def sentiment_confidence(sentiment):
+    for key in ("confidence", "score", "probability"):
+        if key in sentiment:
+            return safe_float(sentiment[key])
+
+    return 0.0
+
+
+def topic_names(topics):
+    if not isinstance(topics, dict):
+        return []
+
+    values = topics.get(
+        "topics",
+        topics.get(
+            "labels",
+            topics.get("detected_topics"),
+        ),
+    )
+
+    if isinstance(values, list):
+
+        output = []
+
+        for item in values:
+
+            if isinstance(item, str):
+                output.append(item)
+
+            elif isinstance(item, dict):
+                name = (
+                    item.get("topic")
+                    or item.get("label")
+                    or item.get("name")
+                )
+
+                if name:
+                    output.append(str(name))
+
+        return output
+
+    for key in ("topic", "label", "name"):
+
+        value = topics.get(key)
+
+        if isinstance(value, str) and value.strip():
+            return [value.strip()]
+
+    return []
+
+
+def fusion_confidence(fusion):
+    for key in (
+        "confidence",
+        "fusion_confidence",
+        "evidence_strength",
+        "score",
+    ):
+        if key in fusion:
+            return safe_float(fusion[key])
+
+    return 0.0
+
+
+def dominant_modality(fusion):
+    for key in (
+        "dominant_modality",
+        "dominant",
+        "primary_modality",
+    ):
+        value = fusion.get(key)
+
+        if isinstance(value, str) and value.strip():
+            return value.strip().title()
+
+    return "Speech"
+
+
+def event_start(event):
+    return safe_float(
+        event.get(
+            "start_time",
+            event.get("start", 0),
+        )
+    )
+
+
+def event_end(event):
+    return safe_float(
+        event.get(
+            "end_time",
+            event.get("end", event_start(event)),
+        )
+    )
+
+
+def event_index(event, fallback):
+    return (
+        event.get("index")
+        or event.get("event_index")
+        or event.get("id")
+        or fallback
+    )
+
+
+def discover_analyses():
+    if not PROCESSED_ROOT.exists():
+        return []
+
+    result = []
+
+    for folder in sorted(PROCESSED_ROOT.iterdir()):
+
+        if not folder.is_dir():
+            continue
+
+        if (
+            (folder / "events.json").exists()
+            or (folder / "metrics.json").exists()
+        ):
+            result.append(folder.name)
+
+    return result
+
+
+def discover_video(video_id):
+    for path in RAW_ROOT.iterdir():
+
+        if not path.is_file():
+            continue
+
+        if path.stem == video_id:
+            return path
 
     return None
 
 
-# ============================================================
-# CALCULATE VIDEO INTELLIGENCE DIRECTLY FROM EVENTS
-# ============================================================
-
-def calculate_intelligence(events):
-    total_events = len(events)
-
-    # --------------------------------------------------------
-    # Vision
-    # --------------------------------------------------------
+def calculate_analysis(events, metrics):
+    total = len(events)
 
     vision_events = 0
-    face_confidences = []
-    people_counter = Counter()
-
-    for event in events:
-        faces = get_faces(event)
-
-        if faces:
-            vision_events += 1
-
-        for face in faces:
-            if not isinstance(face, dict):
-                continue
-
-            person_id = face.get("person_id")
-
-            if person_id:
-                people_counter[person_id] += 1
-
-            confidence = safe_float(
-                face.get("confidence"),
-                0,
-            )
-
-            if confidence > 0:
-                face_confidences.append(confidence)
-
-    # --------------------------------------------------------
-    # Speech
-    # --------------------------------------------------------
-
     speech_events = 0
+    sentiment_events = 0
+    topic_events = 0
+    summary_events = 0
+    fusion_events = 0
+
+    identities = set()
+    face_confidences = []
+
     transcript_parts = []
     transcript_words = 0
 
-    for event in events:
-        speech = get_speech(event)
-
-        if speech:
-            text = str(
-                speech.get("text", "")
-            ).strip()
-
-            if text:
-                speech_events += 1
-                transcript_parts.append(text)
-
-                transcript_words += len(
-                    text.split()
-                )
-
-    # --------------------------------------------------------
-    # Sentiment
-    # --------------------------------------------------------
-
-    sentiment_events = 0
-    sentiment_labels = []
+    sentiment_counts = Counter()
     sentiment_confidences = []
 
-    for event in events:
-        sentiment = get_sentiment(event)
+    topic_counts = Counter()
 
-        if sentiment:
-            label = str(
-                sentiment.get(
-                    "label",
-                    ""
-                )
-            ).strip().lower()
-
-            if label:
-                sentiment_events += 1
-                sentiment_labels.append(label)
-
-            confidence = safe_float(
-                sentiment.get(
-                    "confidence",
-                    0,
-                )
-            )
-
-            if confidence > 0:
-                sentiment_confidences.append(
-                    confidence
-                )
-
-    sentiment_distribution = Counter(
-        sentiment_labels
-    )
-
-    # --------------------------------------------------------
-    # Topics
-    # --------------------------------------------------------
-
-    topic_events = 0
-    topic_distribution = Counter()
-    topic_confidences = {}
-
-    topic_timeline = []
-
-    for event in events:
-        topics = get_topics(event)
-
-        if topics:
-            topic_events += 1
-
-        event_topics = []
-
-        for topic in topics:
-            if not isinstance(topic, dict):
-                continue
-
-            name = str(
-                topic.get(
-                    "topic",
-                    ""
-                )
-            ).strip()
-
-            confidence = safe_float(
-                topic.get(
-                    "confidence",
-                    0,
-                )
-            )
-
-            if not name:
-                continue
-
-            topic_distribution[name] += 1
-
-            topic_confidences.setdefault(
-                name,
-                []
-            ).append(confidence)
-
-            event_topics.append(name)
-
-        if event_topics:
-            topic_timeline.append(
-                {
-                    "start_time": safe_float(
-                        event.get(
-                            "start_time",
-                            0,
-                        )
-                    ),
-                    "end_time": safe_float(
-                        event.get(
-                            "end_time",
-                            0,
-                        )
-                    ),
-                    "topics": event_topics,
-                }
-            )
-
-    # --------------------------------------------------------
-    # Summary
-    # --------------------------------------------------------
-
-    summary_events = 0
-    event_summaries = []
-
-    for event in events:
-        text = get_summary(event)
-
-        if text:
-            summary_events += 1
-
-            event_summaries.append(
-                {
-                    "event_id": event.get(
-                        "event_id"
-                    ),
-                    "start_time": safe_float(
-                        event.get(
-                            "start_time",
-                            0,
-                        )
-                    ),
-                    "end_time": safe_float(
-                        event.get(
-                            "end_time",
-                            0,
-                        )
-                    ),
-                    "text": text,
-                }
-            )
-
-    # --------------------------------------------------------
-    # Fusion
-    # --------------------------------------------------------
-
-    fusion_events = 0
     fusion_confidences = []
-    dominant_modalities = Counter()
+    dominant_modalities = []
 
-    fusion_timeline = []
+    rows = []
 
-    for event in events:
+    for position, event in enumerate(events, 1):
+
+        vision = get_vision(event)
+        faces = get_faces(event)
+        speech = get_speech(event)
+        sentiment = get_sentiment(event)
+        topics = get_topics(event)
+        summary = get_summary(event)
         fusion = get_fusion(event)
 
-        if not fusion:
-            continue
+        if vision:
+            vision_events += 1
 
-        fusion_events += 1
+        for face in faces:
 
-        confidence = safe_float(
-            fusion.get(
-                "fusion_confidence",
-                0,
-            )
-        )
+            if not isinstance(face, dict):
+                continue
 
-        if confidence > 0:
-            fusion_confidences.append(
-                confidence
+            confidence = (
+                face.get("confidence")
+                or face.get("det_score")
+                or face.get("score")
             )
 
-        dominant = str(
-            fusion.get(
-                "dominant_modality",
-                ""
+            if confidence is not None:
+                face_confidences.append(
+                    safe_float(confidence)
+                )
+
+            identity = (
+                face.get("identity")
+                or face.get("person_id")
+                or face.get("name")
             )
-        ).strip()
+
+            if identity:
+                identities.add(str(identity))
+
+        text = transcript_text(speech)
+
+        if text:
+            speech_events += 1
+            transcript_parts.append(text)
+            transcript_words += len(text.split())
+
+        label = sentiment_label(sentiment)
+
+        if sentiment and label != "Unknown":
+            sentiment_events += 1
+            sentiment_counts[label] += 1
+
+            confidence = sentiment_confidence(sentiment)
+
+            if confidence:
+                sentiment_confidences.append(confidence)
+
+        topics_found = topic_names(topics)
+
+        if topics_found:
+            topic_events += 1
+
+            for topic in topics_found:
+                topic_counts[topic] += 1
+
+        if summary:
+            summary_events += 1
+
+        fconf = fusion_confidence(fusion)
+
+        if fusion or fconf:
+            fusion_events += 1
+
+        if fconf:
+            fusion_confidences.append(fconf)
+
+        dominant = dominant_modality(fusion)
 
         if dominant:
-            dominant_modalities[
-                dominant
-            ] += 1
+            dominant_modalities.append(dominant)
 
-        fusion_timeline.append(
+        start = event_start(event)
+        end = event_end(event)
+
+        rows.append(
             {
-                "time": safe_float(
-                    event.get(
-                        "start_time",
-                        0,
-                    )
+                "Event": event_index(event, position),
+                "Start": fmt_time(start),
+                "End": fmt_time(end),
+                "Duration": f"{max(0, end - start):.2f}s",
+                "Speech": "Yes" if text else "No",
+                "Faces": len(faces),
+                "Sentiment": label,
+                "Topics": ", ".join(topics_found) if topics_found else "—",
+                "Fusion": (
+                    f"{fconf * 100:.1f}%"
+                    if fconf
+                    else "—"
                 ),
-                "confidence": confidence,
             }
         )
 
-    # --------------------------------------------------------
-    # Duration
-    # --------------------------------------------------------
+    duration = 0.0
 
-    duration = 0
-
-    for event in events:
-        duration = max(
-            duration,
-            safe_float(
-                event.get(
-                    "end_time",
-                    0,
-                )
-            ),
+    if isinstance(metrics, dict):
+        duration = safe_float(
+            metrics.get("duration")
+            or metrics.get("video_duration")
+            or metrics.get("duration_seconds")
         )
 
-    # --------------------------------------------------------
-    # Coverage
-    # --------------------------------------------------------
+    if not duration and events:
+        duration = max(event_end(e) for e in events)
 
-    def coverage(count):
-        if total_events == 0:
-            return 0
-
-        return count / total_events * 100
-
-    coverage_data = {
-        "Vision": vision_events,
-        "Speech": speech_events,
-        "Sentiment": sentiment_events,
-        "Topics": topic_events,
-        "Summary": summary_events,
-        "Fusion": fusion_events,
-    }
-
-    coverage_percent = {
-        name: coverage(count)
-        for name, count in coverage_data.items()
-    }
-
-    overall_coverage = (
-        sum(coverage_percent.values())
-        / len(coverage_percent)
-        if coverage_percent
-        else 0
-    )
-
-    # --------------------------------------------------------
-    # Overall sentiment
-    # --------------------------------------------------------
-
-    if sentiment_distribution:
-        overall_sentiment = (
-            sentiment_distribution
-            .most_common(1)[0][0]
-        )
-    else:
-        overall_sentiment = "unknown"
-
-    # --------------------------------------------------------
-    # Average values
-    # --------------------------------------------------------
-
-    avg_face_confidence = (
+    avg_face = (
         sum(face_confidences)
         / len(face_confidences)
         if face_confidences
         else 0
     )
 
-    avg_sentiment_confidence = (
+    avg_sentiment = (
         sum(sentiment_confidences)
         / len(sentiment_confidences)
         if sentiment_confidences
         else 0
     )
 
-    avg_fusion_confidence = (
+    avg_fusion = (
         sum(fusion_confidences)
         / len(fusion_confidences)
         if fusion_confidences
         else 0
     )
 
-    topic_average_confidence = {}
-
-    for topic, values in topic_confidences.items():
-        topic_average_confidence[topic] = (
-            sum(values) / len(values)
-            if values
-            else 0
-        )
-
-    dominant_modality = (
-        dominant_modalities.most_common(1)[0][0]
-        if dominant_modalities
-        else "unknown"
+    overall_sentiment = (
+        sentiment_counts.most_common(1)[0][0]
+        if sentiment_counts
+        else "Unknown"
     )
 
-    transcript = " ".join(
-        transcript_parts
-    ).strip()
+    dominant = (
+        Counter(dominant_modalities).most_common(1)[0][0]
+        if dominant_modalities
+        else "Unknown"
+    )
+
+    coverage = {
+        "Vision": vision_events / total if total else 0,
+        "Speech": speech_events / total if total else 0,
+        "Sentiment": sentiment_events / total if total else 0,
+        "Topics": topic_events / total if total else 0,
+        "Summary": summary_events / total if total else 0,
+        "Fusion": fusion_events / total if total else 0,
+    }
+
+    overall_coverage = (
+        sum(coverage.values()) / len(coverage)
+        if coverage
+        else 0
+    )
 
     return {
         "duration": duration,
-        "events": total_events,
-
+        "events": total,
         "vision_events": vision_events,
-        "people": people_counter,
-        "face_confidences": face_confidences,
-        "avg_face_confidence": avg_face_confidence,
-
         "speech_events": speech_events,
-        "transcript": transcript,
-        "transcript_words": transcript_words,
-
         "sentiment_events": sentiment_events,
-        "sentiment_distribution": sentiment_distribution,
-        "sentiment_confidences": sentiment_confidences,
-        "avg_sentiment_confidence": avg_sentiment_confidence,
-        "overall_sentiment": overall_sentiment,
-
         "topic_events": topic_events,
-        "topic_distribution": topic_distribution,
-        "topic_average_confidence": topic_average_confidence,
-        "topic_timeline": topic_timeline,
-
         "summary_events": summary_events,
-        "event_summaries": event_summaries,
-
         "fusion_events": fusion_events,
+        "identities": identities,
+        "avg_face": avg_face,
+        "avg_sentiment": avg_sentiment,
+        "avg_fusion": avg_fusion,
+        "overall_sentiment": overall_sentiment,
+        "dominant": dominant,
+        "transcript_parts": transcript_parts,
+        "transcript_words": transcript_words,
+        "sentiment_counts": sentiment_counts,
+        "topic_counts": topic_counts,
         "fusion_confidences": fusion_confidences,
-        "avg_fusion_confidence": avg_fusion_confidence,
-        "dominant_modalities": dominant_modalities,
-        "dominant_modality": dominant_modality,
-        "fusion_timeline": fusion_timeline,
-
-        "coverage": coverage_data,
-        "coverage_percent": coverage_percent,
+        "coverage": coverage,
         "overall_coverage": overall_coverage,
+        "rows": rows,
     }
 
 
 # ============================================================
-# LOAD VIDEO LIST
+# REAL PIPELINE EXECUTION
 # ============================================================
 
-videos = discover_videos()
+def process_uploaded_video(uploaded_file):
+    """
+    Save an uploaded video into data/raw and execute the
+    project's real multimodal pipeline.
 
-if not videos:
-    st.error(
-        "No processed videos were found in "
-        "`data/processed/`."
+    Returns:
+        destination: saved video path
+        result_path: generated events.json path
+        video_id: processed analysis directory name
+    """
+
+    import re
+
+    filename = Path(uploaded_file.name).name
+
+    # Keep the original extension but make the filename safe.
+    suffix = Path(filename).suffix.lower()
+
+    if suffix not in {".mp4", ".mov", ".m4v", ".avi"}:
+        raise ValueError(
+            f"Unsupported video format: {suffix}"
+        )
+
+    stem = Path(filename).stem
+
+    # Remove problematic Unicode/special characters while keeping
+    # the filename readable.
+    safe_stem = re.sub(
+        r"[^A-Za-z0-9._-]+",
+        "_",
+        stem,
+    ).strip("._-")
+
+    if not safe_stem:
+        safe_stem = "uploaded_video"
+
+    video_id = safe_stem
+    destination = RAW_ROOT / f"{video_id}{suffix}"
+
+    # Avoid accidental collisions with an existing raw video.
+    counter = 1
+
+    while destination.exists():
+        video_id = f"{safe_stem}_{counter}"
+        destination = RAW_ROOT / f"{video_id}{suffix}"
+        counter += 1
+
+    RAW_ROOT.mkdir(
+        parents=True,
+        exist_ok=True,
     )
-    st.stop()
+
+    with open(destination, "wb") as f:
+        f.write(uploaded_file.getbuffer())
+
+    # Import only when analysis actually starts.
+    from main import run_pipeline
+
+    result_path = run_pipeline(
+        video_path=destination,
+        sample_fps=1.0,
+    )
+
+    return destination, Path(result_path), video_id
 
 
 # ============================================================
 # SIDEBAR
 # ============================================================
 
-st.sidebar.title("🎥 Video Selection")
+with st.sidebar:
 
-video_names = [
-    video["id"]
-    for video in videos
-]
-
-selected_name = st.sidebar.selectbox(
-    "Select processed video",
-    video_names,
-)
-
-selected = next(
-    video
-    for video in videos
-    if video["id"] == selected_name
-)
-
-
-# ============================================================
-# LOAD SELECTED VIDEO
-# ============================================================
-
-events = load_json(
-    selected["events"]
-)
-
-if not isinstance(events, list):
-    st.error(
-        f"Could not load events from "
-        f"{selected['events']}"
+    st.markdown(
+        """
+        <div class="brand">NCAI ◈</div>
+        <div class="brand-sub">
+        Multimodal Video Intelligence
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
-    st.stop()
 
+    st.markdown("### System")
 
-metrics_file = load_json(
-    selected["metrics"]
-)
+    st.markdown(
+        '<div class="status-online">● Pipeline Online</div>',
+        unsafe_allow_html=True,
+    )
 
-summary_file = load_json(
-    selected["summary"]
-)
+    st.markdown("")
 
-data = calculate_intelligence(
-    events
-)
+    st.markdown("**Modules**")
+    st.caption("Vision / Face Recognition")
+    st.caption("Speech / Whisper")
+    st.caption("Sentiment Intelligence")
+    st.caption("Topic Intelligence")
+    st.caption("Multimodal Fusion")
+
+    st.markdown("---")
+
+    analyses = discover_analyses()
+
+    if analyses:
+
+        # If a newly uploaded video has just been processed,
+        # automatically select that analysis after rerun.
+        preferred_analysis = st.session_state.get(
+            "selected_analysis"
+        )
+
+        if (
+            preferred_analysis
+            and preferred_analysis in analyses
+        ):
+            default_index = analyses.index(
+                preferred_analysis
+            )
+
+        elif "IMG_3714" in analyses:
+            default_index = analyses.index(
+                "IMG_3714"
+            )
+
+        else:
+            default_index = 0
+
+        selected_analysis = st.selectbox(
+            "Processed Analysis",
+            analyses,
+            index=default_index,
+        )
+
+        # Keep the current selection persistent.
+        st.session_state[
+            "selected_analysis"
+        ] = selected_analysis
+
+    else:
+        selected_analysis = None
+
+    st.markdown("---")
+
+    st.caption(
+        "NCAI Multimodal Video Intelligence"
+    )
+
+    st.caption(
+        "Demo Build • Python + Streamlit"
+    )
 
 
 # ============================================================
@@ -672,539 +804,610 @@ data = calculate_intelligence(
 # ============================================================
 
 st.markdown(
-    '<div class="main-title">🎥 Multimodal Video Intelligence</div>',
+    '<div class="eyebrow">NCAI • AI RESEARCH SYSTEM</div>',
     unsafe_allow_html=True,
 )
 
+st.title("Multimodal Video Intelligence")
+
+st.write(
+    "Upload a new video or inspect an existing pipeline analysis."
+)
+
+
+# ============================================================
+# UPLOAD / NEW ANALYSIS
+# ============================================================
+
+st.markdown("## Analyze New Video")
+
 st.markdown(
-    '<div class="subtitle">NCAI Multimodal Video Intelligence Pipeline</div>',
+    """
+    <div class="upload-box">
+    <b>Run the NCAI pipeline on a new video</b><br>
+    <span class="section-note">
+    Supported formats: MP4, MOV, M4V, AVI
+    </span>
+    </div>
+    """,
     unsafe_allow_html=True,
+)
+
+uploaded_file = st.file_uploader(
+    "Choose a video",
+    type=[
+        "mp4",
+        "mov",
+        "m4v",
+        "avi",
+    ],
+)
+
+if uploaded_file:
+
+    st.success(
+        f"Selected: {uploaded_file.name} "
+        f"({uploaded_file.size / (1024 * 1024):.1f} MB)"
+    )
+
+    preview_col, action_col = st.columns(
+        [2, 1]
+    )
+
+    with preview_col:
+
+        st.video(
+            uploaded_file
+        )
+
+    with action_col:
+
+        st.markdown("### Ready")
+
+        st.write(
+            "The uploaded video will be processed "
+            "using the real NCAI multimodal pipeline."
+        )
+
+        analyze_button = st.button(
+            "🚀 Analyze Video",
+            type="primary",
+            use_container_width=True,
+        )
+
+        if analyze_button:
+
+            status = st.status(
+                "Running NCAI Multimodal Pipeline...",
+                expanded=True,
+            )
+
+            try:
+
+                status.write(
+                    "Saving uploaded video..."
+                )
+
+                destination, result_path, video_id = (
+                    process_uploaded_video(
+                        uploaded_file
+                    )
+                )
+
+                # Tell the dashboard which analysis to display
+                # after Streamlit reruns the script.
+                st.session_state[
+                    "selected_analysis"
+                ] = video_id
+
+                status.write(
+                    "Video ingestion and multimodal processing completed."
+                )
+
+                status.write(
+                    "Events, metrics and video-level summary generated."
+                )
+
+                status.update(
+                    label="Analysis Complete",
+                    state="complete",
+                    expanded=False,
+                )
+
+                st.success(
+                    f"Analysis completed for "
+                    f"**{destination.stem}**."
+                )
+
+                st.info(
+                    "Scroll down to inspect the newly generated results."
+                )
+
+                st.rerun()
+
+            except Exception as exc:
+
+                status.update(
+                    label="Pipeline Error",
+                    state="error",
+                    expanded=True,
+                )
+
+                st.error(
+                    f"{type(exc).__name__}: {exc}"
+                )
+
+                st.exception(exc)
+
+
+# ============================================================
+# SELECTED ANALYSIS
+# ============================================================
+
+if not selected_analysis:
+
+    st.info(
+        "Upload a video above to start your first analysis."
+    )
+
+    st.stop()
+
+
+analysis_dir = (
+    PROCESSED_ROOT / selected_analysis
+)
+
+events_data = load_json(
+    analysis_dir / "events.json",
+    [],
+)
+
+metrics_data = load_json(
+    analysis_dir / "metrics.json",
+    {},
+)
+
+summary_data = load_json(
+    analysis_dir / "video_summary.json",
+    {},
+)
+
+events = normalize_events(events_data)
+
+if not events:
+
+    st.warning(
+        f"No events.json data found for {selected_analysis}."
+    )
+
+    st.stop()
+
+analysis = calculate_analysis(
+    events,
+    metrics_data,
+)
+
+video_path = discover_video(
+    selected_analysis
+)
+
+
+# ============================================================
+# ANALYSIS HEADER
+# ============================================================
+
+st.markdown("---")
+
+st.markdown(
+    f"### Current Analysis: `{selected_analysis}`"
 )
 
 st.caption(
-    f"Currently viewing: **{selected_name}**"
+    f"{analysis['events']} synchronized temporal events"
 )
 
 
 # ============================================================
-# OVERVIEW
+# KPI
 # ============================================================
 
-st.markdown(
-    '<div class="section-title">📊 Video Overview</div>',
-    unsafe_allow_html=True,
-)
-
-c1, c2, c3, c4, c5, c6 = st.columns(6)
+c1, c2, c3, c4, c5 = st.columns(5)
 
 with c1:
     st.metric(
         "Duration",
-        fmt_time(data["duration"]),
+        fmt_time(analysis["duration"]),
     )
 
 with c2:
     st.metric(
         "Events",
-        data["events"],
+        analysis["events"],
     )
 
 with c3:
     st.metric(
-        "Faces",
-        data["vision_events"],
+        "Identities",
+        len(analysis["identities"]),
     )
 
 with c4:
     st.metric(
-        "Speech",
-        data["speech_events"],
+        "Speech Events",
+        analysis["speech_events"],
     )
 
 with c5:
     st.metric(
-        "Topics",
-        data["topic_events"],
+        "Fusion",
+        f"{analysis['avg_fusion'] * 100:.1f}%",
     )
 
-with c6:
-    st.metric(
-        "Fusion",
-        data["fusion_events"],
-    )
+
+# ============================================================
+# VIDEO + SUMMARY
+# ============================================================
+
+left, right = st.columns(
+    [1.4, 1]
+)
+
+with left:
+
+    st.subheader("Video Preview")
+
+    if video_path and video_path.exists():
+
+        st.video(
+            str(video_path)
+        )
+
+    else:
+
+        st.warning(
+            "Original video file was not found."
+        )
+
+
+with right:
+
+    st.subheader("AI Analysis Summary")
+
+    summary_text = ""
+
+    if isinstance(summary_data, dict):
+
+        for key in (
+            "text",
+            "summary",
+            "video_summary",
+            "content",
+        ):
+
+            value = summary_data.get(key)
+
+            if isinstance(value, str) and value.strip():
+
+                summary_text = value.strip()
+                break
+
+    elif isinstance(summary_data, str):
+
+        summary_text = summary_data
+
+    if summary_text:
+
+        st.info(summary_text)
+
+    else:
+
+        st.info(
+            "No video-level summary available."
+        )
+
+    st.markdown("")
+
+    x, y = st.columns(2)
+
+    with x:
+        st.metric(
+            "Dominant Modality",
+            analysis["dominant"],
+        )
+
+    with y:
+        st.metric(
+            "Overall Sentiment",
+            analysis["overall_sentiment"],
+        )
 
 
 # ============================================================
 # PIPELINE HEALTH
 # ============================================================
 
-st.markdown(
-    '<div class="section-title">🩺 Pipeline Health</div>',
-    unsafe_allow_html=True,
+st.markdown("---")
+
+st.subheader("Pipeline Health")
+
+st.caption(
+    "Coverage describes whether a module produced output. "
+    "It is not supervised model accuracy."
 )
 
-health_rows = []
+health = st.columns(6)
 
-for modality, count in data["coverage"].items():
+for column, (name, value) in zip(
+    health,
+    analysis["coverage"].items(),
+):
 
-    health_rows.append(
-        {
-            "Modality": modality,
-            "Events": count,
-            "Coverage": round(
-                data["coverage_percent"][modality],
-                2,
-            ),
-        }
-    )
+    with column:
 
-health_df = pd.DataFrame(
-    health_rows
-)
+        events_count = round(
+            value * analysis["events"]
+        )
 
-st.dataframe(
-    health_df,
-    use_container_width=True,
-    hide_index=True,
-)
+        st.metric(
+            name,
+            f"{value * 100:.1f}%",
+            f"{events_count}/{analysis['events']}",
+        )
 
 st.progress(
-    min(
-        data["overall_coverage"] / 100,
-        1,
-    ),
+    analysis["overall_coverage"],
     text=(
-        f"Overall pipeline coverage: "
-        f"{data['overall_coverage']:.2f}%"
+        "Average event-level pipeline coverage: "
+        f"{analysis['overall_coverage'] * 100:.1f}%"
     ),
 )
 
 
 # ============================================================
-# VIDEO SUMMARY
+# INTELLIGENCE OVERVIEW
 # ============================================================
 
-st.markdown(
-    '<div class="section-title">📝 Video Summary</div>',
-    unsafe_allow_html=True,
-)
+st.markdown("---")
 
-# Prefer existing aggregator summary.
-existing_summary = ""
+st.subheader("Intelligence Overview")
 
-if isinstance(summary_file, dict):
-    existing_summary = summary_file.get(
-        "video_summary",
-        ""
-    )
+a, b, c, d = st.columns(4)
 
-if existing_summary:
-    st.info(existing_summary)
-
-else:
-    topic_names = list(
-        data["topic_distribution"].keys()
-    )
-
-    topic_text = (
-        ", ".join(topic_names)
-        if topic_names
-        else "no specific topics"
-    )
-
-    generated_summary = (
-        f"The video is approximately "
-        f"{data['duration']:.1f} seconds long "
-        f"and contains {data['events']} "
-        f"multimodal events. "
-        f"The detected topics include "
-        f"{topic_text}. "
-        f"The overall detected sentiment is "
-        f"{data['overall_sentiment']}. "
-        f"{len(data['people'])} unique "
-        f"person identity label(s) were detected. "
-        f"The dominant modality is "
-        f"{data['dominant_modality']}, "
-        f"with an average fusion confidence "
-        f"of {data['avg_fusion_confidence']:.3f}."
-    )
-
-    st.info(generated_summary)
-
-
-# ============================================================
-# VISUAL INTELLIGENCE
-# ============================================================
-
-st.markdown(
-    '<div class="section-title">👤 Visual Intelligence</div>',
-    unsafe_allow_html=True,
-)
-
-v1, v2, v3 = st.columns(3)
-
-with v1:
+with a:
+    st.markdown("**VISION**")
     st.metric(
-        "Unique Identities",
-        len(data["people"]),
+        "Face Events",
+        analysis["vision_events"],
+    )
+    st.caption(
+        f"Average confidence: "
+        f"{analysis['avg_face'] * 100:.1f}%"
     )
 
-with v2:
+with b:
+    st.markdown("**SPEECH**")
     st.metric(
-        "Average Face Confidence",
-        f"{data['avg_face_confidence'] * 100:.1f}%",
+        "Speech Events",
+        analysis["speech_events"],
+    )
+    st.caption(
+        f"{analysis['transcript_words']} transcript words"
     )
 
-with v3:
-    st.metric(
-        "Events With Faces",
-        data["vision_events"],
-    )
-
-if data["people"]:
-
-    people_rows = []
-
-    for person, count in data["people"].items():
-        people_rows.append(
-            {
-                "Identity": person,
-                "Detected Events": count,
-            }
-        )
-
-    st.dataframe(
-        pd.DataFrame(people_rows),
-        use_container_width=True,
-        hide_index=True,
-    )
-
-else:
-    st.warning(
-        "No facial identities were detected "
-        "in this video's events."
-    )
-
-
-# ============================================================
-# SENTIMENT
-# ============================================================
-
-st.markdown(
-    '<div class="section-title">😊 Sentiment Analysis</div>',
-    unsafe_allow_html=True,
-)
-
-s1, s2, s3 = st.columns(3)
-
-with s1:
-    st.metric(
-        "Overall Sentiment",
-        data["overall_sentiment"].title(),
-    )
-
-with s2:
+with c:
+    st.markdown("**SEMANTIC**")
     st.metric(
         "Sentiment Events",
-        data["sentiment_events"],
+        analysis["sentiment_events"],
+    )
+    st.caption(
+        f"Overall: {analysis['overall_sentiment']}"
     )
 
-with s3:
+with d:
+    st.markdown("**FUSION**")
     st.metric(
-        "Average Confidence",
-        f"{data['avg_sentiment_confidence'] * 100:.1f}%",
+        "Fusion Events",
+        analysis["fusion_events"],
     )
-
-if data["sentiment_distribution"]:
-
-    sentiment_df = pd.DataFrame(
-        {
-            "Sentiment": list(
-                data["sentiment_distribution"].keys()
-            ),
-            "Events": list(
-                data["sentiment_distribution"].values()
-            ),
-        }
-    )
-
-    st.bar_chart(
-        sentiment_df.set_index(
-            "Sentiment"
-        )
+    st.caption(
+        f"Evidence: {analysis['avg_fusion'] * 100:.1f}%"
     )
 
 
 # ============================================================
-# TOPIC INTELLIGENCE
+# SENTIMENT + TOPICS
 # ============================================================
 
-st.markdown(
-    '<div class="section-title">🧠 Topic Intelligence</div>',
-    unsafe_allow_html=True,
-)
+st.markdown("---")
 
-if data["topic_distribution"]:
+st.subheader("Semantic Intelligence")
 
-    topic_rows = []
+sem1, sem2 = st.columns(2)
 
-    for topic, count in (
-        data["topic_distribution"].items()
-    ):
+with sem1:
 
-        topic_rows.append(
+    st.markdown("**Sentiment Distribution**")
+
+    if analysis["sentiment_counts"]:
+
+        df = pd.DataFrame(
             {
-                "Topic": topic,
-                "Events": count,
-                "Average Confidence": round(
-                    data[
-                        "topic_average_confidence"
-                    ].get(topic, 0),
-                    3,
+                "Sentiment": list(
+                    analysis["sentiment_counts"].keys()
+                ),
+                "Events": list(
+                    analysis["sentiment_counts"].values()
                 ),
             }
+        ).set_index("Sentiment")
+
+        st.bar_chart(df)
+
+    else:
+
+        st.info(
+            "No sentiment data available."
         )
 
-    topic_df = pd.DataFrame(
-        topic_rows
-    )
 
-    st.dataframe(
-        topic_df,
-        use_container_width=True,
-        hide_index=True,
-    )
+with sem2:
 
-    st.bar_chart(
-        topic_df.set_index(
-            "Topic"
-        )[["Events"]]
-    )
+    st.markdown("**Topic Intelligence**")
 
-else:
-    st.info(
-        "No topics were detected for this video."
-    )
+    if analysis["topic_counts"]:
 
-
-# ============================================================
-# TOPIC TIMELINE
-# ============================================================
-
-st.subheader("⏱️ Topic Timeline")
-
-if data["topic_timeline"]:
-
-    topic_timeline_rows = []
-
-    for item in data["topic_timeline"]:
-
-        topic_timeline_rows.append(
+        df = pd.DataFrame(
             {
-                "Start": fmt_time(
-                    item["start_time"]
+                "Topic": list(
+                    analysis["topic_counts"].keys()
                 ),
-                "End": fmt_time(
-                    item["end_time"]
-                ),
-                "Topics": ", ".join(
-                    item["topics"]
+                "Events": list(
+                    analysis["topic_counts"].values()
                 ),
             }
+        ).set_index("Topic")
+
+        st.bar_chart(df)
+
+    else:
+
+        st.info(
+            "No topic detections were generated "
+            "for this analysis."
         )
-
-    st.dataframe(
-        pd.DataFrame(
-            topic_timeline_rows
-        ),
-        use_container_width=True,
-        hide_index=True,
-    )
-
-else:
-    st.info(
-        "No topic timeline available."
-    )
 
 
 # ============================================================
 # FUSION
 # ============================================================
 
-st.markdown(
-    '<div class="section-title">🔀 Multimodal Fusion</div>',
-    unsafe_allow_html=True,
-)
+st.markdown("---")
+
+st.subheader("Multimodal Fusion")
 
 f1, f2, f3 = st.columns(3)
 
 with f1:
     st.metric(
         "Average Fusion Confidence",
-        f"{data['avg_fusion_confidence'] * 100:.1f}%",
+        f"{analysis['avg_fusion'] * 100:.1f}%",
     )
 
 with f2:
     st.metric(
         "Dominant Modality",
-        data["dominant_modality"].title(),
+        analysis["dominant"],
     )
 
 with f3:
     st.metric(
         "Fusion Events",
-        data["fusion_events"],
+        analysis["fusion_events"],
+        f"of {analysis['events']}",
     )
 
-if data["dominant_modalities"]:
-
-    fusion_distribution_df = pd.DataFrame(
-        {
-            "Modality": list(
-                data[
-                    "dominant_modalities"
-                ].keys()
-            ),
-            "Events": list(
-                data[
-                    "dominant_modalities"
-                ].values()
-            ),
-        }
-    )
-
-    st.bar_chart(
-        fusion_distribution_df.set_index(
-            "Modality"
-        )
-    )
-
-
-# ============================================================
-# FUSION TIMELINE
-# ============================================================
-
-st.subheader(
-    "📈 Fusion Confidence Over Time"
-)
-
-if data["fusion_timeline"]:
+if analysis["fusion_confidences"]:
 
     fusion_df = pd.DataFrame(
-        data["fusion_timeline"]
-    )
-
-    fusion_df = fusion_df.rename(
-        columns={
-            "time": "Time (seconds)",
-            "confidence": "Fusion Confidence",
+        {
+            "Event": range(
+                1,
+                len(
+                    analysis["fusion_confidences"]
+                ) + 1,
+            ),
+            "Confidence": [
+                value * 100
+                for value in analysis[
+                    "fusion_confidences"
+                ]
+            ],
         }
-    )
-
-    fusion_df = fusion_df.set_index(
-        "Time (seconds)"
-    )
+    ).set_index("Event")
 
     st.line_chart(
         fusion_df
     )
 
-else:
-    st.info(
-        "No fusion results available."
-    )
-
 
 # ============================================================
-# TRANSCRIPT
+# SPEECH
 # ============================================================
 
-st.markdown(
-    '<div class="section-title">🎙️ Transcript</div>',
-    unsafe_allow_html=True,
-)
+st.markdown("---")
 
-t1, t2 = st.columns(2)
+st.subheader("Speech Intelligence")
 
-with t1:
+s1, s2 = st.columns(2)
+
+with s1:
     st.metric(
         "Speech Events",
-        data["speech_events"],
+        analysis["speech_events"],
     )
 
-with t2:
+with s2:
     st.metric(
         "Transcript Words",
-        data["transcript_words"],
+        analysis["transcript_words"],
     )
 
-if data["transcript"]:
+transcript = " ".join(
+    analysis["transcript_parts"]
+).strip()
 
-    st.text_area(
+if transcript:
+
+    with st.expander(
         "Full Transcript",
-        data["transcript"],
-        height=260,
-    )
+        expanded=False,
+    ):
+
+        st.write(transcript)
 
 else:
+
     st.info(
         "No transcript available."
     )
 
 
 # ============================================================
-# TIMESTAMPED TRANSCRIPT
+# VISUAL
 # ============================================================
 
-st.subheader(
-    "⏱️ Timestamped Transcript"
-)
+st.markdown("---")
 
-transcript_rows = []
+st.subheader("Visual Intelligence")
 
-for event in events:
+v1, v2, v3 = st.columns(3)
 
-    speech = get_speech(event)
-
-    if not speech:
-        continue
-
-    text = str(
-        speech.get(
-            "text",
-            ""
-        )
-    ).strip()
-
-    if not text:
-        continue
-
-    transcript_rows.append(
-        {
-            "Start": fmt_time(
-                event.get(
-                    "start_time",
-                    0,
-                )
-            ),
-            "End": fmt_time(
-                event.get(
-                    "end_time",
-                    0,
-                )
-            ),
-            "Transcript": text,
-        }
+with v1:
+    st.metric(
+        "Unique Identities",
+        len(analysis["identities"]),
     )
 
-if transcript_rows:
+with v2:
+    st.metric(
+        "Face Events",
+        analysis["vision_events"],
+    )
 
-    st.dataframe(
-        pd.DataFrame(
-            transcript_rows
-        ),
-        use_container_width=True,
-        hide_index=True,
+with v3:
+    st.metric(
+        "Average Face Confidence",
+        f"{analysis['avg_face'] * 100:.1f}%",
+    )
+
+if analysis["identities"]:
+
+    st.caption(
+        "Detected identities: "
+        + ", ".join(
+            sorted(analysis["identities"])
+        )
     )
 
 
@@ -1212,399 +1415,263 @@ if transcript_rows:
 # EVENT TIMELINE
 # ============================================================
 
-st.markdown(
-    '<div class="section-title">🎞️ Multimodal Event Timeline</div>',
-    unsafe_allow_html=True,
+st.markdown("---")
+
+st.subheader("Multimodal Event Timeline")
+
+st.caption(
+    "Five-second temporal windows produced by the pipeline."
 )
 
-event_rows = []
-
-for event in events:
-
-    faces = get_faces(event)
-    sentiment = get_sentiment(event)
-    topics = get_topics(event)
-    fusion = get_fusion(event)
-
-    event_rows.append(
-        {
-            "Event": event.get(
-                "event_id",
-                "",
-            ),
-            "Start": fmt_time(
-                event.get(
-                    "start_time",
-                    0,
-                )
-            ),
-            "End": fmt_time(
-                event.get(
-                    "end_time",
-                    0,
-                )
-            ),
-            "Faces": len(faces),
-            "Speech": "✓"
-            if get_speech(event)
-            else "—",
-            "Sentiment": (
-                sentiment.get(
-                    "label",
-                    "N/A",
-                ).title()
-                if sentiment
-                else "N/A"
-            ),
-            "Topics": ", ".join(
-                topic.get(
-                    "topic",
-                    "",
-                )
-                for topic in topics
-                if isinstance(topic, dict)
-            ),
-            "Dominant": (
-                fusion.get(
-                    "dominant_modality",
-                    "N/A",
-                ).title()
-                if fusion
-                else "N/A"
-            ),
-            "Fusion": (
-                round(
-                    safe_float(
-                        fusion.get(
-                            "fusion_confidence",
-                            0,
-                        )
-                    ),
-                    3,
-                )
-                if fusion
-                else 0
-            ),
-        }
-    )
-
-event_df = pd.DataFrame(
-    event_rows
+timeline_df = pd.DataFrame(
+    analysis["rows"]
 )
 
 st.dataframe(
-    event_df,
+    timeline_df,
     use_container_width=True,
     hide_index=True,
+    height=430,
 )
 
 
 # ============================================================
-# INDIVIDUAL EVENT INSPECTOR
+# EVENT INSPECTOR
 # ============================================================
 
-st.markdown(
-    '<div class="section-title">🔎 Event Inspector</div>',
-    unsafe_allow_html=True,
-)
+st.markdown("---")
 
-event_indices = list(
+st.subheader("Event Inspector")
+
+event_numbers = list(
     range(len(events))
 )
 
-selected_index = st.selectbox(
-    "Select an event to inspect",
-    event_indices,
-    format_func=lambda i:
-        (
-            f"Event {events[i].get('event_id', i)}  |  "
-            f"{fmt_time(events[i].get('start_time', 0))} → "
-            f"{fmt_time(events[i].get('end_time', 0))}"
-        ),
+selected_position = st.selectbox(
+    "Select temporal event",
+    event_numbers,
+    format_func=lambda i: (
+        f"Event {event_index(events[i], i + 1)}  ·  "
+        f"{fmt_time(event_start(events[i]))} → "
+        f"{fmt_time(event_end(events[i]))}"
+    ),
 )
 
-selected_event = events[
-    selected_index
-]
+event = events[selected_position]
 
-left, right = st.columns(2)
+speech = get_speech(event)
+vision = get_vision(event)
+faces = get_faces(event)
+sentiment = get_sentiment(event)
+topics = get_topics(event)
+fusion = get_fusion(event)
+summary = get_summary(event)
 
+e1, e2, e3, e4 = st.columns(4)
 
-# ------------------------------------------------------------
-# EVENT SPEECH
-# ------------------------------------------------------------
-
-with left:
-
-    st.subheader("🎙️ Speech")
-
-    speech = get_speech(
-        selected_event
+with e1:
+    st.metric(
+        "Faces",
+        len(faces),
     )
 
-    if speech:
+with e2:
+    st.metric(
+        "Sentiment",
+        sentiment_label(sentiment),
+    )
 
-        st.write(
-            speech.get(
-                "text",
-                "",
-            )
-        )
+with e3:
+    st.metric(
+        "Topics",
+        len(topic_names(topics)),
+    )
 
-        st.caption(
-            "Language: "
-            + str(
-                speech.get(
-                    "language",
-                    "unknown",
-                )
-            )
-        )
+with e4:
+    fc = fusion_confidence(fusion)
+    st.metric(
+        "Fusion",
+        f"{fc * 100:.1f}%"
+        if fc
+        else "—",
+    )
 
-        language_probability = safe_float(
-            speech.get(
-                "language_probability",
-                0,
-            )
-        )
 
-        st.caption(
-            f"Language probability: "
-            f"{language_probability:.3f}"
-        )
+event_left, event_right = st.columns(2)
 
+with event_left:
+
+    st.markdown("**Speech**")
+
+    text = transcript_text(speech)
+
+    if text:
+        st.info(text)
     else:
-        st.info(
-            "No speech detected."
-        )
+        st.caption("No speech detected.")
 
-
-# ------------------------------------------------------------
-# EVENT VISION
-# ------------------------------------------------------------
-
-with right:
-
-    st.subheader("👤 Vision")
-
-    faces = get_faces(
-        selected_event
-    )
+    st.markdown("**Vision**")
 
     if faces:
 
-        for face in faces:
+        face_rows = []
 
-            if isinstance(face, dict):
+        for number, face in enumerate(
+            faces,
+            1,
+        ):
 
-                person = face.get(
-                    "person_id",
-                    "Unknown",
-                )
-
-                confidence = safe_float(
-                    face.get(
-                        "confidence",
-                        0,
-                    )
-                )
-
-                st.write(
-                    f"**{person}** — "
-                    f"{confidence * 100:.1f}% confidence"
-                )
-
-    else:
-        st.info(
-            "No face detected in this event."
-        )
-
-
-# ------------------------------------------------------------
-# EVENT SENTIMENT / TOPICS
-# ------------------------------------------------------------
-
-left2, right2 = st.columns(2)
-
-with left2:
-
-    st.subheader("😊 Sentiment")
-
-    sentiment = get_sentiment(
-        selected_event
-    )
-
-    if sentiment:
-
-        label = sentiment.get(
-            "label",
-            "unknown",
-        )
-
-        confidence = safe_float(
-            sentiment.get(
-                "confidence",
-                0,
-            )
-        )
-
-        st.write(
-            f"**{str(label).title()}**"
-        )
-
-        st.progress(
-            min(
-                confidence,
-                1,
-            ),
-            text=f"Confidence: {confidence:.3f}",
-        )
-
-    else:
-        st.info(
-            "No sentiment result."
-        )
-
-
-with right2:
-
-    st.subheader("🧠 Topics")
-
-    topics = get_topics(
-        selected_event
-    )
-
-    if topics:
-
-        for topic in topics:
-
-            if not isinstance(
-                topic,
-                dict,
-            ):
+            if not isinstance(face, dict):
                 continue
 
-            name = topic.get(
-                "topic",
-                "",
+            identity = (
+                face.get("identity")
+                or face.get("person_id")
+                or face.get("name")
+                or f"Person_{number:03d}"
             )
 
-            confidence = safe_float(
-                topic.get(
-                    "confidence",
-                    0,
-                )
+            confidence = (
+                face.get("confidence")
+                or face.get("det_score")
+                or face.get("score")
+                or 0
             )
 
-            st.write(
-                f"**{name}** — "
-                f"{confidence:.3f}"
+            face_rows.append(
+                {
+                    "Identity": identity,
+                    "Confidence": (
+                        f"{safe_float(confidence) * 100:.1f}%"
+                    ),
+                }
+            )
+
+        if face_rows:
+
+            st.dataframe(
+                pd.DataFrame(face_rows),
+                use_container_width=True,
+                hide_index=True,
             )
 
     else:
-        st.info(
+
+        st.caption(
+            "No faces detected."
+        )
+
+
+with event_right:
+
+    st.markdown("**Sentiment**")
+
+    label = sentiment_label(sentiment)
+
+    if label != "Unknown":
+
+        st.write(label)
+
+        confidence = sentiment_confidence(
+            sentiment
+        )
+
+        if confidence:
+
+            st.progress(
+                min(confidence, 1.0),
+                text=(
+                    f"Confidence: "
+                    f"{confidence * 100:.1f}%"
+                ),
+            )
+
+    else:
+
+        st.caption(
+            "No sentiment output."
+        )
+
+    st.markdown("**Topics**")
+
+    names = topic_names(topics)
+
+    if names:
+
+        for name in names:
+            st.write(f"• {name}")
+
+    else:
+
+        st.caption(
             "No topics detected."
         )
 
-
-# ------------------------------------------------------------
-# EVENT SUMMARY / FUSION
-# ------------------------------------------------------------
-
-left3, right3 = st.columns(2)
-
-with left3:
-
-    st.subheader("📝 Event Summary")
-
-    summary = get_summary(
-        selected_event
-    )
+    st.markdown("**Summary**")
 
     if summary:
         st.write(summary)
     else:
-        st.info(
+        st.caption(
             "No event summary."
         )
 
 
-with right3:
-
-    st.subheader("🔀 Fusion")
-
-    fusion = get_fusion(
-        selected_event
-    )
-
-    if fusion:
-
-        dominant = fusion.get(
-            "dominant_modality",
-            "unknown",
-        )
-
-        confidence = safe_float(
-            fusion.get(
-                "fusion_confidence",
-                0,
-            )
-        )
-
-        st.write(
-            f"Dominant modality: "
-            f"**{str(dominant).title()}**"
-        )
-
-        st.progress(
-            min(
-                confidence,
-                1,
-            ),
-            text=(
-                f"Fusion confidence: "
-                f"{confidence:.3f}"
-            ),
-        )
-
-        interpretation = fusion.get(
-            "interpretation",
-            "",
-        )
-
-        if interpretation:
-            st.write(
-                interpretation
-            )
-
-    else:
-        st.info(
-            "No fusion result."
-        )
-
-
-# ============================================================
-# RAW DATA
-# ============================================================
-
 with st.expander(
-    "🧪 Developer / Raw Event Data"
+    "Event Fusion Details",
+    expanded=False,
 ):
 
-    st.json(
-        selected_event
-    )
+    if fusion:
+        st.json(fusion)
+    else:
+        st.caption(
+            "No fusion information."
+        )
+
+
+with st.expander(
+    "Raw Event JSON",
+    expanded=False,
+):
+
+    st.json(event)
+
+
+# ============================================================
+# RAW OUTPUTS
+# ============================================================
+
+st.markdown("---")
+
+st.subheader("Pipeline Outputs")
+
+with st.expander(
+    "events.json",
+    expanded=False,
+):
+    st.json(events_data)
+
+with st.expander(
+    "metrics.json",
+    expanded=False,
+):
+    st.json(metrics_data)
+
+with st.expander(
+    "video_summary.json",
+    expanded=False,
+):
+    st.json(summary_data)
 
 
 # ============================================================
 # FOOTER
 # ============================================================
 
-st.divider()
+st.markdown("---")
 
 st.caption(
-    "NCAI Multimodal Video Intelligence Pipeline "
-    "• Event-level multimodal analysis "
-    "• Video-level intelligence "
-    "• Dashboard reads events.json as the primary source"
+    "NCAI Multimodal Video Intelligence • "
+    "Vision + Speech + Sentiment + Topics + Fusion"
 )

@@ -870,6 +870,14 @@ CONTEXT_PATTERNS: Dict[str, List[str]] = {
         "predict outcomes",
         "predict outcome",
         "patterns in data",
+    
+        "data se train",
+        "data se seekh",
+        "data se sikh",
+        "machine ko data se train",
+        "model ko data se train",
+        "prediction kar",
+        "predictions kar",
     ],
 
     "Data Science": [
@@ -937,6 +945,9 @@ def normalize_text(text: str) -> str:
         "data - science": "data science",
         "computer - vision": "computer vision",
         "natural - language": "natural language",
+
+        # Common Urdu Whisper spelling variant.
+        "معایدہ": "معاہدہ",
     }
 
     lowered = text.lower()
@@ -973,9 +984,15 @@ def _phrase_match(text: str, phrase: str) -> bool:
     if not phrase:
         return False
 
-    if _is_non_ascii_phrase(phrase):
-        return phrase in text
-
+    # Use Unicode-aware token boundaries for every language.
+    #
+    # Python's \w is Unicode-aware, so this prevents short Urdu
+    # words from matching inside unrelated longer words.
+    #
+    # Example:
+    #     آگ   must NOT match   آگے
+    #
+    # Multi-word Urdu phrases still match normally.
     escaped = re.escape(phrase)
 
     return bool(
@@ -1132,6 +1149,406 @@ def _score_topic(
     )
 
 
+# ---------------------------------------------------------------------
+# Semantic topic embeddings & hybrid detection
+# ---------------------------------------------------------------------
+
+SEMANTIC_TOPIC_PROTOTYPES: Dict[str, str] = {
+    "Artificial Intelligence": (
+        "artificial intelligence intelligent systems autonomous cognitive agents reasoning and AI capabilities"
+    ),
+    "Machine Learning": (
+        "machine learning algorithms training predictive models patterns in data supervised learning predictions"
+    ),
+    "Deep Learning": (
+        "deep learning neural networks training convolutional architecture layers backpropagation representations"
+    ),
+    "Multimodal AI": (
+        "multimodal AI combining vision speech audio text video processing multiple sensory modalities"
+    ),
+    "Computer Vision": (
+        "computer vision image recognition object detection model learns representations from images and video"
+    ),
+    "Natural Language Processing": (
+        "natural language processing understanding human language text processing speech to text translation"
+    ),
+    "Data Science": (
+        "data science analyzing data statistics insights data-driven decisions metrics and datasets"
+    ),
+    "Python Programming": (
+        "python programming language coding scripts software development libraries numpy pandas"
+    ),
+    "Video Analysis": (
+        "video analysis processing video frames temporal streaming clips multimedia video understanding"
+    ),
+    "Healthcare": (
+        "healthcare medical hospital patient diagnosis clinical care doctor nurse disease treatment incubator وارڈ مریض ہسپتال"
+    ),
+    "Fire & Emergency": (
+        "fire incident emergency smoke flames blaze burning disaster rescue response آگ کا واقعہ آتشزدگی"
+    ),
+    "Damage & Destruction": (
+        "property damage severe damage building destroyed destruction heavy loss collapse شدید نقصان تباہی"
+    ),
+    "Public Safety & Emergency": (
+        "public safety emergency rescue operation evacuation hazard danger warning ہنگامی صورتحال ریسکیو بچاؤ"
+    ),
+    "Hospital & Medical Facilities": (
+        "hospital building medical ward neonatal intensive care unit icu nicu child ward clinic طبی سہولیات وارڈ"
+    ),
+    "Film & Cinema": (
+        "film cinema movie screening actor actress film industry feature film directing cinematic فلم مووی"
+    ),
+    "Interviews & Conversations": (
+        "interview conversation asking questions discussion feedback dialogue talking press interview بات چیت سوالات"
+    ),
+    "Public Opinion & Audience Reception": (
+        "public opinion audience feedback viewers reaction people loved or criticized response عوامی ردعمل لوگوں کی رائے"
+    ),
+    "Relationships & Family": (
+        "relationships family love marriage husband wife parents relatives domestic couple خاندان رشتہ داری"
+    ),
+    "Social Issues & Inclusion": (
+        "social issues inclusion tolerance acceptance diversity entitled to opinion progressive social change رواداری معاشرہ"
+    ),
+    "Acting & Performance": (
+        "acting performance playing character role talent dramatic portrayal screen performance کردار نبھایا اداکاری"
+    ),
+    "Emotions & Personal Experience": (
+        "emotions personal feelings psychological experience feeling happy sad angry surprised journey جذبات احساسات"
+    ),
+}
+
+
+# ---------------------------------------------------------------------
+# Broad geopolitical / international-affairs taxonomy
+# ---------------------------------------------------------------------
+#
+# These categories are intentionally broad. Country names alone are not
+# treated as topic evidence; the detector requires political, military,
+# conflict, sovereignty, policy, or agreement context.
+
+TOPIC_RULES.update({
+
+    "Geopolitics & International Relations": {
+        "strong": [
+            "geopolitics",
+            "geopolitical",
+            "international relations",
+            "foreign policy",
+            "state sovereignty",
+            "national sovereignty",
+            "nato",
+            "نیٹو",
+            "بین الاقوامی تعلقات",
+            "خارجہ پالیسی",
+            "خودمختاری",
+        ],
+        "support": [
+            "sovereignty",
+            "states",
+            "state",
+            "alliance",
+            "alliances",
+            "international",
+            "foreign",
+            "ریاست",
+            "ریاستیں",
+            "ملک",
+            "ممالک",
+            "اتحاد",
+            "سوبرینٹی",
+        ],
+    },
+
+    "Military & Defense": {
+        "strong": [
+            "military",
+            "military force",
+            "joint military force",
+            "armed forces",
+            "defense",
+            "defence",
+            "defense agreement",
+            "defence agreement",
+            "military alliance",
+            "army",
+            "ملٹری",
+            "ملٹری فورس",
+            "آرمی",
+            "فوج",
+            "فوجی اتحاد",
+            "دفاع",
+            "دفاعی معاہدہ",
+        ],
+        "support": [
+            "security",
+            "border security",
+            "defensive",
+            "defence pact",
+            "defense pact",
+            "دفاعی",
+            "تحفظ",
+            "سرحد",
+            "باؤنڈری",
+        ],
+    },
+
+    "Conflict & Warfare": {
+        "strong": [
+            "war",
+            "warfare",
+            "armed conflict",
+            "military attack",
+            "bombing",
+            "bombardment",
+            "invasion",
+            "جنگ",
+            "مسلح تنازع",
+            "فوجی حملہ",
+            "بمباری",
+            "بومبارڈ",
+            "حملہ",
+        ],
+        "support": [
+            "bombed",
+            "bombard",
+            "bombarded",
+            "attack",
+            "attacked",
+            "invade",
+            "invaded",
+            "destruction",
+            "بومبارڈ",
+            "تباہ",
+            "دراندازی",
+        ],
+    },
+
+    "Diplomacy & Agreements": {
+        "strong": [
+            "diplomacy",
+            "diplomatic agreement",
+            "bilateral agreement",
+            "defense agreement",
+            "defence agreement",
+            "peace agreement",
+            "treaty",
+            "سفارتکاری",
+            "سفارتی معاہدہ",
+            "دفاعی معاہدہ",
+            "معاہدہ",
+        ],
+        "support": [
+            "agreement",
+            "agreements",
+            "parties",
+            "bilateral",
+            "treaty",
+            "signing",
+            "signed",
+            "پارٹیز",
+            "فریق",
+            "فریقین",
+            "اگریمنٹ",
+            "معایدہ",
+        ],
+    },
+})
+
+
+CONTEXT_PATTERNS.update({
+
+    "Geopolitics & International Relations": [
+        "foreign policy",
+        "international relations",
+        "state sovereignty",
+        "national sovereignty",
+        "military alliance",
+        "political alliance",
+        "بین الاقوامی تعلقات",
+        "خارجہ پالیسی",
+        "ریاستی خودمختاری",
+        "فوجی اتحاد",
+    ],
+
+    "Military & Defense": [
+        "joint military force",
+        "military alliance",
+        "armed forces",
+        "defense agreement",
+        "defence agreement",
+        "defense pact",
+        "دفاعی معاہدہ",
+        "فوجی اتحاد",
+        "مشترکہ فوج",
+        "ملٹری فورس",
+    ],
+
+    "Conflict & Warfare": [
+        "armed conflict",
+        "military attack",
+        "countries were bombed",
+        "countries were bombarded",
+        "فوجی حملہ",
+        "مسلح تنازع",
+        "بمباری کی",
+    ],
+
+    "Diplomacy & Agreements": [
+        "agreement between",
+        "agreement among",
+        "signed an agreement",
+        "bilateral agreement",
+        "defense agreement",
+        "defence agreement",
+        "معاہدہ ہوا",
+        "معاہدہ طے",
+        "دفاعی معاہدہ",
+    ],
+})
+
+
+SEMANTIC_TOPIC_PROTOTYPES.update({
+
+    "Geopolitics & International Relations": (
+        "geopolitics international relations foreign policy state sovereignty "
+        "international alliances relations between countries political power "
+        "NATO geopolitical strategy بین الاقوامی تعلقات خارجہ پالیسی "
+        "خودمختاری ریاستیں ممالک نیٹو"
+    ),
+
+    "Military & Defense": (
+        "military defense armed forces army national security military alliance "
+        "joint military force defense agreement protection of borders "
+        "فوج دفاع فوجی اتحاد دفاعی معاہدہ ملٹری فورس آرمی"
+    ),
+
+    "Conflict & Warfare": (
+        "war warfare armed conflict military attack invasion bombing bombardment "
+        "countries attacked destruction conflict جنگ فوجی حملہ بمباری "
+        "دراندازی بومبارڈ"
+    ),
+
+    "Diplomacy & Agreements": (
+        "diplomacy international agreements treaties bilateral relations "
+        "agreement between states diplomatic negotiations defense agreement "
+        "سفارتکاری معاہدہ فریقین دفاعی معاہدہ"
+    ),
+})
+
+
+_semantic_matcher = None
+
+
+class SemanticTopicMatcher:
+    """
+    Lightweight CPU-friendly semantic topic matcher using MiniLM.
+    Computes cosine similarity between input speech and topic concept prototypes.
+    """
+
+    def __init__(self, model_name: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"):
+        self.model_name = model_name
+        self.tokenizer = None
+        self.model = None
+        self.topic_names: List[str] = []
+        self.prototype_embeddings = None
+        self._initialized = False
+
+    def initialize(self) -> bool:
+        if self._initialized:
+            return True
+
+        try:
+            import torch
+            import torch.nn.functional as F
+            from transformers import AutoModel, AutoTokenizer
+
+            self.tokenizer = AutoTokenizer.from_pretrained(self.model_name)
+            self.model = AutoModel.from_pretrained(self.model_name)
+            self.model.eval()
+
+            self.topic_names = list(SEMANTIC_TOPIC_PROTOTYPES.keys())
+            prototype_texts = [
+                SEMANTIC_TOPIC_PROTOTYPES[name]
+                for name in self.topic_names
+            ]
+
+            inp = self.tokenizer(
+                prototype_texts,
+                padding=True,
+                truncation=True,
+                return_tensors="pt",
+            )
+            with torch.no_grad():
+                out = self.model(**inp)
+                mask = (
+                    inp["attention_mask"]
+                    .unsqueeze(-1)
+                    .expand(out.last_hidden_state.size())
+                    .float()
+                )
+                sum_emb = torch.sum(out.last_hidden_state * mask, 1)
+                sum_mask = torch.clamp(mask.sum(1), min=1e-9)
+                self.prototype_embeddings = F.normalize(
+                    sum_emb / sum_mask, p=2, dim=1
+                )
+
+            self._initialized = True
+            return True
+
+        except Exception as exc:
+            print(f"[TOPICS] Semantic matcher initialization skipped: {exc}")
+            self._initialized = False
+            return False
+
+    def match(self, text: str) -> Dict[str, float]:
+        """
+        Compute similarity scores for text against all topic prototypes.
+        """
+        if not self.initialize() or self.prototype_embeddings is None:
+            return {}
+
+        import torch
+        import torch.nn.functional as F
+
+        try:
+            inp = self.tokenizer(
+                [text],
+                padding=True,
+                truncation=True,
+                return_tensors="pt",
+            )
+            with torch.no_grad():
+                out = self.model(**inp)
+                mask = (
+                    inp["attention_mask"]
+                    .unsqueeze(-1)
+                    .expand(out.last_hidden_state.size())
+                    .float()
+                )
+                sum_emb = torch.sum(out.last_hidden_state * mask, 1)
+                sum_mask = torch.clamp(mask.sum(1), min=1e-9)
+                text_emb = F.normalize(sum_emb / sum_mask, p=2, dim=1)
+
+                sims = torch.mm(text_emb, self.prototype_embeddings.T)[0]
+
+            return {
+                topic: round(float(sims[idx].item()), 4)
+                for idx, topic in enumerate(self.topic_names)
+            }
+        except Exception as exc:
+            print(f"[TOPICS] Semantic inference error: {exc}")
+            return {}
+
+
+def get_semantic_matcher() -> SemanticTopicMatcher:
+    global _semantic_matcher
+    if _semantic_matcher is None:
+        _semantic_matcher = SemanticTopicMatcher()
+    return _semantic_matcher
+
+
 # Public API
 # ---------------------------------------------------------------------
 
@@ -1140,20 +1557,14 @@ def identify_topics(
     max_topics: int = 3,
 ) -> List[Dict]:
     """
-    Identify the most relevant topics in a text segment.
+    Identify the most relevant topics in a text segment using hybrid
+    keyword rules + semantic embedding similarity.
 
     Detection uses:
         1. Strong explicit topic evidence
-        2. Support evidence
-        3. Contextual semantic patterns
-
-    Returns:
-        [
-            {
-                "topic": "...",
-                "confidence": 0.XX
-            }
-        ]
+        2. Contextual semantic patterns
+        3. Support keyword evidence
+        4. Sentence embedding semantic similarity
     """
 
     normalized = normalize_text(text)
@@ -1161,99 +1572,264 @@ def identify_topics(
     if not normalized:
         return []
 
+    tokens = normalized.split()
+    is_informative_length = len(tokens) >= 3
+
     candidates = []
 
     # ---------------------------------------------------------------
-    # Detect topics
+    # 1. Deterministic Rule Matching
     # ---------------------------------------------------------------
 
-    # Include both explicit topic rules and contextual-only topics.
-    # Some topics, such as Fire & Emergency, are intentionally defined
-    # only through contextual semantic patterns.
     all_topic_names = list(
         dict.fromkeys(
             list(TOPIC_RULES.keys())
             + list(CONTEXT_PATTERNS.keys())
+            + list(SEMANTIC_TOPIC_PROTOTYPES.keys())
         )
     )
 
+    rule_candidates: Dict[str, Dict] = {}
+
     for topic in all_topic_names:
-
-        rules = TOPIC_RULES.get(
-            topic,
-            {},
-        )
-
+        rules = TOPIC_RULES.get(topic, {})
         confidence, strong_matches, support_matches = _score_topic(
             normalized,
             rules.get("strong", []),
             rules.get("support", []),
         )
 
-        # -----------------------------------------------------------
-        # Contextual semantic evidence
-        # -----------------------------------------------------------
-
-        context_phrases = CONTEXT_PATTERNS.get(
-            topic,
-            [],
-        )
-
+        context_phrases = CONTEXT_PATTERNS.get(topic, [])
         context_count, context_matches = _count_matches(
             normalized,
             context_phrases,
         )
 
-        # Contextual evidence can create a topic even when the
-        # explicit technical keyword is absent.
-        #
-        # Example:
-        #   "learn from data and make predictions"
-        #
-        # This provides evidence for AI and Machine Learning.
-
         if context_count > 0:
-
             contextual_confidence = (
-                0.68
-                + min(
-                    0.12,
-                    (context_count - 1) * 0.04,
-                )
+                0.68 + min(0.12, (context_count - 1) * 0.04)
             )
-
             contextual_confidence = min(
-                0.80,
-                round(
-                    contextual_confidence,
-                    2,
-                ),
+                0.80, round(contextual_confidence, 2)
             )
 
             if confidence <= 0:
-
                 confidence = contextual_confidence
-
             else:
+                confidence = max(confidence, contextual_confidence)
 
-                # Explicit evidence remains stronger if it is higher.
-                confidence = max(
-                    confidence,
-                    contextual_confidence,
-                )
-
-        if confidence <= 0:
-            continue
-
-        candidates.append(
-            {
+        if confidence > 0:
+            rule_candidates[topic] = {
                 "topic": topic,
                 "confidence": confidence,
                 "_strong": strong_matches,
                 "_support": support_matches,
                 "_context": context_matches,
+                "_source": "rules",
             }
+
+    # ---------------------------------------------------------------
+    # 2. Semantic Similarity Matching
+    # ---------------------------------------------------------------
+
+    semantic_scores: Dict[str, float] = {}
+
+    if is_informative_length:
+        try:
+            matcher = get_semantic_matcher()
+            semantic_scores = matcher.match(normalized)
+        except Exception:
+            semantic_scores = {}
+
+    # ---------------------------------------------------------------
+    # 3. Hybrid Merge (Rules + Semantic Similarity)
+    # ---------------------------------------------------------------
+
+    # ---------------------------------------------------------------
+    # Semantic decision policy
+    # ---------------------------------------------------------------
+    #
+    # The multilingual MiniLM similarities are semantic-ranking
+    # evidence, not calibrated probabilities.
+    #
+    # A topic can be introduced by semantic evidence only when:
+    #
+    #   1. its similarity clears an absolute minimum, and
+    #   2. it remains close to the strongest semantic topic.
+    #
+    # The relative margin prevents weak but broadly related topics
+    # from being emitted simply because their similarity is positive.
+    #
+    # These are prototype heuristics and must later be validated
+    # against labelled topic ground truth.
+
+    SEMANTIC_DIRECT_THRESHOLD = 0.40
+    SEMANTIC_TOP_MARGIN = 0.11
+    SEMANTIC_RULE_SUPPORT_THRESHOLD = 0.30
+
+    # Event-specific topics describe concrete incidents rather than
+    # broad subject similarity. They therefore require explicit
+    # rule/context evidence and cannot be introduced by embeddings alone.
+    SEMANTIC_RULE_REQUIRED_TOPICS = {
+        "Conflict & Warfare",
+        "Geopolitics & International Relations",
+    }
+
+    best_semantic_score = max(
+        semantic_scores.values(),
+        default=0.0,
+    )
+
+    for topic in all_topic_names:
+
+        rule_data = rule_candidates.get(topic)
+        sem_sim = semantic_scores.get(topic, 0.0)
+
+        rule_conf = (
+            rule_data["confidence"]
+            if rule_data
+            else 0.0
         )
+
+        strong_matches = (
+            rule_data["_strong"]
+            if rule_data
+            else []
+        )
+
+        support_matches = (
+            rule_data["_support"]
+            if rule_data
+            else []
+        )
+
+        context_matches = (
+            rule_data["_context"]
+            if rule_data
+            else []
+        )
+
+        semantic_is_relevant = (
+            is_informative_length
+            and sem_sim >= SEMANTIC_DIRECT_THRESHOLD
+            and (
+                best_semantic_score - sem_sim
+                <= SEMANTIC_TOP_MARGIN
+            )
+        )
+
+        # -----------------------------------------------------------
+        # Case A: deterministic rule evidence exists
+        # -----------------------------------------------------------
+        #
+        # Rules remain authoritative because they are explicit and
+        # explainable. Semantic agreement can provide only a small
+        # supporting boost.
+
+        if rule_conf > 0:
+
+            combined_conf = rule_conf
+
+            if (
+                semantic_is_relevant
+                and sem_sim
+                >= SEMANTIC_RULE_SUPPORT_THRESHOLD
+            ):
+                # Convert semantic similarity into the same bounded
+                # heuristic scale used for semantic-only candidates.
+                #
+                # When deterministic and semantic evidence agree,
+                # keep the stronger evidence instead of applying only
+                # a tiny fixed bonus.
+                semantic_conf = (
+                    0.55
+                    + (
+                        sem_sim
+                        - SEMANTIC_DIRECT_THRESHOLD
+                    )
+                    * 0.75
+                )
+
+                semantic_conf = round(
+                    min(
+                        0.82,
+                        max(
+                            0.55,
+                            semantic_conf,
+                        ),
+                    ),
+                    2,
+                )
+
+                combined_conf = max(
+                    rule_conf,
+                    semantic_conf,
+                )
+
+                # Strong or contextual deterministic evidence adds
+                # a small corroboration bonus.
+                if strong_matches or context_matches:
+                    combined_conf = min(
+                        0.99,
+                        round(
+                            combined_conf + 0.03,
+                            2,
+                        ),
+                    )
+
+            candidates.append({
+                "topic": topic,
+                "confidence": combined_conf,
+                "_strong": strong_matches,
+                "_support": support_matches,
+                "_context": context_matches,
+                "_semantic_sim": sem_sim,
+            })
+
+        # -----------------------------------------------------------
+        # Case B: semantic-only conceptual detection
+        # -----------------------------------------------------------
+
+        elif (
+            semantic_is_relevant
+            and topic not in SEMANTIC_RULE_REQUIRED_TOPICS
+        ):
+
+            # Convert semantic ranking evidence into a bounded
+            # heuristic topic confidence.
+            #
+            # This is NOT a calibrated probability.
+
+            sem_conf = (
+                0.55
+                + (
+                    sem_sim
+                    - SEMANTIC_DIRECT_THRESHOLD
+                )
+                * 0.75
+            )
+
+            sem_conf = round(
+                min(
+                    0.82,
+                    max(
+                        0.55,
+                        sem_conf,
+                    ),
+                ),
+                2,
+            )
+
+            candidates.append({
+                "topic": topic,
+                "confidence": sem_conf,
+                "_strong": [],
+                "_support": [
+                    f"semantic_similarity:{sem_sim:.2f}"
+                ],
+                "_context": [],
+                "_semantic_sim": sem_sim,
+            })
 
     # ---------------------------------------------------------------
     # Contextual boosts
@@ -1273,10 +1849,7 @@ def identify_topics(
             if item["topic"] == "Public Opinion & Audience Reception":
                 item["confidence"] = min(
                     0.99,
-                    round(
-                        item["confidence"] + 0.03,
-                        2,
-                    ),
+                    round(item["confidence"] + 0.03, 2),
                 )
 
     # Film + acting
@@ -1288,10 +1861,7 @@ def identify_topics(
             if item["topic"] == "Acting & Performance":
                 item["confidence"] = min(
                     0.99,
-                    round(
-                        item["confidence"] + 0.03,
-                        2,
-                    ),
+                    round(item["confidence"] + 0.03, 2),
                 )
 
     # Interview + audience feedback
@@ -1303,10 +1873,7 @@ def identify_topics(
             if item["topic"] == "Public Opinion & Audience Reception":
                 item["confidence"] = min(
                     0.99,
-                    round(
-                        item["confidence"] + 0.03,
-                        2,
-                    ),
+                    round(item["confidence"] + 0.03, 2),
                 )
 
     # Relationships + social inclusion
@@ -1318,10 +1885,7 @@ def identify_topics(
             if item["topic"] == "Social Issues & Inclusion":
                 item["confidence"] = min(
                     0.99,
-                    round(
-                        item["confidence"] + 0.03,
-                        2,
-                    ),
+                    round(item["confidence"] + 0.03, 2),
                 )
 
     # ---------------------------------------------------------------
@@ -1332,6 +1896,7 @@ def identify_topics(
         key=lambda x: (
             x["confidence"],
             len(x["_strong"]),
+            x.get("_semantic_sim", 0.0),
             len(x["_context"]),
             len(x["_support"]),
         ),
@@ -1343,18 +1908,22 @@ def identify_topics(
     # ---------------------------------------------------------------
 
     results = []
+    seen = set()
 
-    for item in candidates[:max_topics]:
+    for item in candidates:
+        name = item["topic"]
+        if name in seen:
+            continue
+        seen.add(name)
 
         results.append(
             TopicResult(
-                topic=item["topic"],
-                confidence=round(
-                    float(item["confidence"]),
-                    2,
-                ),
+                topic=name,
+                confidence=round(float(item["confidence"]), 2),
             )
         )
+        if len(results) >= max_topics:
+            break
 
     return results
 
